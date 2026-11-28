@@ -126,6 +126,12 @@ quietly chmod 600 "/opt/rabbit-hole/.env"
 source "/opt/rabbit-hole/.env"
 pass "loaded & secured"
 
+task "Ensure ~/.local is user-owned"
+# Restore can leave ~/.local root-owned (tar creates missing parent dirs as root)
+sudo mkdir -p "$HOME/.local"
+sudo chown -R "$(id -u):$(id -g)" "$HOME/.local"
+pass
+
 # ══════════════════════════════════════════════════════════════
 # [1/10] SYSTEM UPDATE & DEPENDENCIES
 # ══════════════════════════════════════════════════════════════
@@ -137,7 +143,7 @@ pass
 
 task "Install base packages (build-essential, curl, git, rsync, ufw)"
 quietly sudo apt-get update
-quietly sudo apt-get install -y build-essential software-properties-common curl git rsync ufw
+quietly sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential software-properties-common curl git rsync ufw
 pass
 
 task "Restore APT repositories"
@@ -186,7 +192,7 @@ pass
 
 task "Full system upgrade"
 quietly sudo apt-get update
-quietly sudo apt-get upgrade -y
+quietly sudo env DEBIAN_FRONTEND=noninteractive apt-get upgrade -y
 pass
 
 task "Install tree-sitter-cli (prebuilt binary)"
@@ -268,7 +274,7 @@ header "3/10" "Restore Installed Packages"
 task "Install packages from backup list"
 PACKAGES_FILE="/opt/rabbit-hole/run_once/system_configs/my_installed_apps.txt"
 if [ -f "$PACKAGES_FILE" ]; then
-    quietly xargs -a "$PACKAGES_FILE" sudo apt-get install -y --ignore-missing
+    quietly xargs -a "$PACKAGES_FILE" sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --ignore-missing
     pass
 else
     skip "list not found"
@@ -298,10 +304,6 @@ sudo chown -R "$(id -u):$(id -g)" /data
 sudo chown -R 33:33 "${NEXTCLOUD_DATA_DIR}"
 quietly sudo setfacl -R -m u:33:rwx "${DATA_DIR}"
 quietly sudo setfacl -R -d -m u:33:rwx "${DATA_DIR}"
-pass
-
-task "Fix .local ownership"
-sudo chown -R "$(id -u):$(id -g)" "$HOME/.local"
 pass
 
 # ══════════════════════════════════════════════════════════════
