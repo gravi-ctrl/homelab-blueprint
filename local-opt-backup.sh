@@ -14,6 +14,7 @@
 #   • Alerts via Telegram when offsite sync is skipped or fails, preserving the local backup.
 #   • Sends a Telegram warning if containers stay unhealthy after backup completes.
 #   • Ensures the running‑stacks directory is owned by the script user so recovery can delete it
+#   • Verifies decrypted archive includes every configured backup path, aborting on missing items
 # ==============================================================================
 # RESTORE:
 #   1. Stop Docker:         sudo systemctl stop docker
@@ -277,8 +278,9 @@ if [ -f "$RUNNING_STACKS_FILE" ]; then
     while IFS= read -r stack_dir; do
         if [ -f "$stack_dir/compose.yml" ]; then
             name=$(basename "$stack_dir")
-            if out=$(docker compose -f "$stack_dir/compose.yml" down --timeout 30 2>&1 </dev/null); then
-                echo "  ⏹️ $name stopped"
+            t0=$SECONDS
+            if out=$(docker compose -f "$stack_dir/compose.yml" down --timeout 120 2>&1 </dev/null); then
+                echo "  ⏹️ $name stopped ($((SECONDS - t0))s)"
             else
                 echo "  ⚠️ $name did not stop cleanly"
                 sed 's/^/      /' <<< "$out"
