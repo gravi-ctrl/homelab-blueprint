@@ -440,7 +440,6 @@ if [[ ( $TAR_EXIT_CODE -eq 0 || $TAR_EXIT_CODE -eq 1 ) && $AGE_EXIT_CODE -eq 0 ]
         for p in "${BACKUP_PATHS[@]}"; do
             if ! grep -qE "^${p}(/|$)" "$LISTING"; then
                 echo "❌ Missing from archive: $p"
-                tg_warn "⚠️ $(hostname): backup archive is missing $p, discarded."
                 rm -f "$LISTING" "$BACKUP_DIR/$DOCKER_FILENAME"
                 exit 1
             fi
