@@ -298,6 +298,16 @@ STACKS_DIR="${STACKS_DIR#/}"; STACKS_DIR="${STACKS_DIR%/}"
 CTRL_DIR="${CTRL_DIR#/}"; CTRL_DIR="${CTRL_DIR%/}"
 USER_HOME="${USER_HOME#/}"; USER_HOME="${USER_HOME%/}"
 
+BACKUP_PATHS=(
+    "$STACKS_DIR"
+    "$CTRL_DIR"
+    "$USER_HOME/scripts"
+    "$USER_HOME/.ssh"
+    "$USER_HOME/.local/share/mkcert"
+    "etc/ssh"
+    "tmp/backup-uid.txt"
+)
+
 set +e
 
 timeout 60m tar --use-compress-program="zstd -9 -T0 --long" -cf - \
@@ -373,13 +383,7 @@ timeout 60m tar --use-compress-program="zstd -9 -T0 --long" -cf - \
     --exclude="${USER_HOME}/scripts/logs" \
     --exclude="${USER_HOME}/scripts/state" \
     -C / \
-    "${STACKS_DIR}" \
-    "${CTRL_DIR}" \
-    "${USER_HOME}/scripts" \
-    "${USER_HOME}/.ssh" \
-    "${USER_HOME}/.local/share/mkcert" \
-    etc/ssh \
-    tmp/backup-uid.txt \
+    "${BACKUP_PATHS[@]}" \
 | age -e -r "$AGE_PUBKEY" -o "$BACKUP_DIR/$DOCKER_FILENAME"
 
 STATUSES=("${PIPESTATUS[@]}")
@@ -426,6 +430,23 @@ if [[ ( $TAR_EXIT_CODE -eq 0 || $TAR_EXIT_CODE -eq 1 ) && $AGE_EXIT_CODE -eq 0 ]
         sub(/[0-9]+ bytes/, hr)
     } 1'; then
         echo "✅ Backup verified (decryption + integrity)"
+        echo "Verifying archive contents..."
+        LISTING=$(mktemp)
+        if ! age -d -i "$AGE_KEYFILE" "$BACKUP_DIR/$DOCKER_FILENAME" | tar --zstd -tf - > "$LISTING"; then
+            echo "❌ Could not list archive contents."
+            rm -f "$LISTING" "$BACKUP_DIR/$DOCKER_FILENAME"
+            exit 1
+        fi
+        for p in "${BACKUP_PATHS[@]}"; do
+            if ! grep -qE "^${p}(/|$)" "$LISTING"; then
+                echo "❌ Missing from archive: $p"
+                tg_warn "⚠️ $(hostname): backup archive is missing $p, discarded."
+                rm -f "$LISTING" "$BACKUP_DIR/$DOCKER_FILENAME"
+                exit 1
+            fi
+        done
+        rm -f "$LISTING"
+        echo "✅ Archive contents verified"
         ls -1t "$BACKUP_DIR"/docker-stacks-*.tar.zst.age \
             | tail -n +3 \
             | xargs -r rm -f
