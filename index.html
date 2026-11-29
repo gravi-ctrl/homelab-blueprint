@@ -252,7 +252,7 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
       <span class="brand-mark">Homelab</span>
       <h1>Automation Dashboard</h1>
     </div>
-    <div class="meta-line">Generated 2026-11-28 18:00 EET</div>
+    <div class="meta-line">Generated 2026-11-29 15:59 EET</div>
   </div>
 
   <div class="stats" id="stats"></div>
@@ -4894,7 +4894,8 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
         "Restores previously‑running Docker stacks if the backup aborts after stopping them.",
         "Alerts via Telegram when offsite sync is skipped or fails, preserving the local backup.",
         "Sends a Telegram warning if containers stay unhealthy after backup completes.",
-        "Ensures the running‑stacks directory is owned by the script user so recovery can delete it"
+        "Ensures the running‑stacks directory is owned by the script user so recovery can delete it",
+        "Verifies decrypted archive includes every configured backup path, aborting on missing items"
       ],
       "category": "Core Scripts",
       "cron_ctx": "Root",
