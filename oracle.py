@@ -5,13 +5,13 @@
 # @CAPABILITIES:
 #   • Streams AI responses; smart log handling deduplicates repeated lines, preserves original line numbers, and prioritizes error windows when trimming.
 #   • Automatically tries fallback models on HTTP 429/404/500/502/503/504 and connection errors, using a configured model cascade.
-#   • Best-effort redaction of recognized API keys, tokens, passwords, URL credentials, env-style secrets, private keys and certificates in submitted text and collected output.
+#   • Best‑effort redaction of API keys, tokens, passwords, URL credentials, env‑style secrets, and Docker inspect env values in input and output.
 #   • Secret-named `.env` values are also masked by value; `ORACLE_MASK_ENV` opts in more (e.g. health-check URLs whose path is the secret).
 #   • `commit`, `pr`, `changelog`: drafts commit messages from diffs, PR titles/descriptions from commits and diffs, and changelog entries from Git history.
 #   • `logs`: gathers available Docker/container/host context or systemd status and journal data, then diagnoses with evidence and next steps.
 #   • `review`: runs available, file-type-appropriate linters and checks (ShellCheck, Hadolint, Ruff, ansible-lint...) before AI triage.
 #   • `run`: executes a command and invokes AI diagnosis on failure. `do`: plain English -> one risk-classified command with tiered confirmation.
-#   • `agent`: investigates using allowlisted read-only commands behind an interactive approval gate, with optional session-only approval for command prefixes.
+#   • agent: runs allowlisted read‑only commands behind approval; docker inspect with Env output is blocked to prevent env leakage.
 #   • `digest`: performs deterministic Docker, disk, memory, systemd and journal health checks, with an optional cached AI incident briefing.
 #   • Accepts multiple text-file attachments across chat, piped input, Git, logs, review, run, do and agent workflows.
 #   • Optional setup context from `~/.oracle/context.md` (overridable with `ORACLE_CONTEXT`), sanitized and included in requests unless disabled.
@@ -1596,7 +1596,26 @@ def prepare_agent_argv(argv: list[str]) -> list[str]:
         argv.insert(2, "--no-pager")
     return argv
 
+# docker inspect prints every env var as a JSON string "NAME=value". Regex masking alone can leave the tail of a
+# password that contains ; , & or quotes, and it cannot see secrets whose names look harmless. Mask ALL values
+# (names stay visible, like gather_docker_context does) before the normal cleaning runs.
+_ENV_ITEM_RE = re.compile(r'"([A-Za-z_][A-Za-z0-9_]*)=((?:[^"\\]|\\.)*)"')
+
+def mask_env_items(text: str) -> str:
+    return _ENV_ITEM_RE.sub(lambda m: f'"{m.group(1)}=[REDACTED]"', text)
+
+def _is_docker_inspect(argv: list[str]) -> bool:
+    return argv[:2] == ["docker", "inspect"]
+
+def _inspect_template_reads_env(argv: list[str]) -> bool:
+    """`--format '{{.Config.Env}}'` prints a bare Go slice (NAME=a OTHER=b), which no JSON-shaped mask can parse safely."""
+    return any(a in {"-f", "--format"} or a.startswith("--format=") or a.startswith("-f=") or a.startswith("{{")
+               for a in argv[2:]) and any("Env" in a for a in argv[2:])
+
 def execute_readonly(argv: list[str]) -> str:
+    if _is_docker_inspect(argv) and _inspect_template_reads_env(argv):
+        return ("[blocked by oracle: environment variable values are never sent to the model. "
+                "Use plain `docker inspect <name>` (values are masked) or a template that avoids Env.]")
     env = dict(os.environ, PAGER="cat", GIT_PAGER="cat", SYSTEMD_PAGER="cat", LC_ALL="C.UTF-8")
     try:
         p = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
@@ -1606,6 +1625,8 @@ def execute_readonly(argv: list[str]) -> str:
         return f"[exit 127] {argv[0]}: command not found"
     except subprocess.TimeoutExpired:
         return "[timed out after 20s — use a more specific/shorter command]"
+    if _is_docker_inspect(argv):
+        out = mask_env_items(out)
     out = clean_piped_text(out)
     if len(out) > 12000:
         out = out[:4000] + f"\n[... {len(out) - 12000} chars omitted ...]\n" + out[-8000:]
