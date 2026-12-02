@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 # @DESCRIPTION: Terminal AI assistant powered by Google Gemini for interactive chat, piped input, Git writing, diagnostics, code review, command generation, read-only investigations, and host health checks
 # @FREQUENCY: On Demand
-# @USES_ENV: GEMINI_API_KEY, GEMINI_MODEL, ORACLE_MASK_ENV
+# @USES_ENV: GEMINI_API_KEY, GEMINI_MODEL, ORACLE_MASK_ENV, ORACLE_ENV_GLOB
 # @CAPABILITIES:
 #   • Streams AI responses; smart log handling deduplicates repeated lines, preserves original line numbers, and prioritizes error windows when trimming.
 #   • Automatically tries fallback models on HTTP 429/404/500/502/503/504 and connection errors, using a configured model cascade.
-#   • Best‑effort redaction of API keys, tokens, passwords, URL credentials, env‑style secrets, and Docker inspect env values in input and output.
+#   • Best-effort redaction of recognized API keys, tokens, passwords, URL credentials, env-style secrets, private keys and certificates in submitted text and collected output.
 #   • Secret-named `.env` values are also masked by value; `ORACLE_MASK_ENV` opts in more (e.g. health-check URLs whose path is the secret).
 #   • `commit`, `pr`, `changelog`: drafts commit messages from diffs, PR titles/descriptions from commits and diffs, and changelog entries from Git history.
 #   • `logs`: gathers available Docker/container/host context or systemd status and journal data, then diagnoses with evidence and next steps.
 #   • `review`: runs available, file-type-appropriate linters and checks (ShellCheck, Hadolint, Ruff, ansible-lint...) before AI triage.
 #   • `run`: executes a command and invokes AI diagnosis on failure. `do`: plain English -> one risk-classified command with tiered confirmation.
-#   • agent: runs allowlisted read‑only commands behind approval; docker inspect with Env output is blocked to prevent env leakage.
+#   • `agent`: investigates using allowlisted read-only commands behind an interactive approval gate, with optional session-only approval for command prefixes.
 #   • `digest`: performs deterministic Docker, disk, memory, systemd and journal health checks, with an optional cached AI incident briefing.
 #   • Accepts multiple text-file attachments across chat, piped input, Git, logs, review, run, do and agent workflows.
 #   • Optional setup context from `~/.oracle/context.md` (overridable with `ORACLE_CONTEXT`), sanitized and included in requests unless disabled.
@@ -19,6 +19,7 @@
 
 import argparse
 import difflib
+import glob
 import hashlib
 import json
 import os
@@ -49,18 +50,56 @@ ENV_PATH = Path("/opt/rabbit-hole/.env")
 # ── Load Environment ──────────────────────────────────────────────────────────
 _DOTENV_PAIRS: list = []   # (name, value) of every .env entry; used to mask known secret values by value later
 
-def load_dotenv(path):
+def _parse_env_line(line: str):
+    """KEY=value as docker compose reads it: optional `export`, quoted values kept whole, ` #` starts a comment
+    (a bare `#` inside a value, like a password, is NOT a comment)."""
+    line = line.strip()
+    if not line or line.startswith("#") or "=" not in line:
+        return None
+    if line.startswith("export "):
+        line = line[7:].lstrip()
+    k, v = line.split("=", 1)
+    k, v = k.strip(), v.strip()
+    if not k:
+        return None
+    if v[:1] in ('"', "'"):
+        end = v.find(v[0], 1)
+        val = v[1:end] if end != -1 else v[1:]
+    else:
+        val = re.split(r"\s#", v, maxsplit=1)[0].strip()
+    return k, val
+
+def load_dotenv(path, export_env: bool = True):
+    """export_env=False: only remember the pairs (for masking), never touch os.environ."""
     if not path.is_file(): return
-    with open(path, "r", encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line or line.startswith("#") or "=" not in line: continue
-            k, v = line.split("=", 1)
-            val = v.split("#")[0].strip().strip('"\'')
-            _DOTENV_PAIRS.append((k.strip(), val))
-            os.environ.setdefault(k.strip(), val)
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                kv = _parse_env_line(line)
+                if not kv: continue
+                _DOTENV_PAIRS.append(kv)
+                if export_env:
+                    os.environ.setdefault(kv[0], kv[1])
+    except OSError as e:
+        print(f"⚠️  oracle: cannot read {path} for secret masking ({e.strerror})", file=sys.stderr)
 
 load_dotenv(ENV_PATH)
+
+def load_extra_env_files():
+    """ORACLE_ENV_GLOB: comma-separated globs of more .env files (e.g. /opt/stacks/*/.env). Their secret-looking
+    values are masked BY VALUE like the main .env. They are never exported into oracle's own environment."""
+    seen = {ENV_PATH}
+    for pat in (x.strip() for x in os.environ.get("ORACLE_ENV_GLOB", "").split(",")):
+        if not pat: continue
+        files = [Path(f) for f in sorted(glob.glob(os.path.expanduser(pat)))]
+        if not files:
+            print(f"⚠️  oracle: ORACLE_ENV_GLOB pattern matched no files: {pat}", file=sys.stderr)
+        for f in files:
+            if f not in seen:
+                seen.add(f)
+                load_dotenv(f, export_env=False)
+
+load_extra_env_files()
 GEMINI_KEY = os.environ.get("GEMINI_API_KEY")
 
 # Advanced/testing: point at another OpenAI-compatible endpoint.
@@ -113,16 +152,17 @@ ANSI_RE = re.compile(r'\x1b\[[0-9;?]*[a-zA-Z]')
 
 _SENS_STRONG = (r'(?:password|passwd|passphrase|passcode|secret|token|api[_\-]?key|apikey|credential|'
                 r'jwt|private[_\-]?key|access[_\-]?key|client[_\-]?secret|authkey|session[_\-]?id|webhook[_\-]?url|'
-                r'recovery[_\-]?code|mnemonic|seed[_\-]?phrase|[_\-]pwd|[_\-]key)')   # [_-]key: ENCRYPTION_KEY, APP_KEY ...; [_-]pwd: MYSQL_PWD (plain PWD is the cwd, left alone)
+                r'recovery[_\-]?code|mnemonic|seed[_\-]?phrase|preshared[_\-]?key|db[_\-]?pass|[_\-]pwd|[_\-]key)')   # [_-]key: ENCRYPTION_KEY, APP_KEY ...; [_-]pwd: MYSQL_PWD (plain PWD is the cwd, left alone)
 _SENS_WEAK = r'(?<![A-Za-z0-9])(?:auth|salt|pass)(?![A-Za-z0-9])'
 # Names that end in _key but are not secrets
 _NOT_SECRET_KEYS = re.compile(r'(?i)^(primary|foreign|sort|partition|cache|public|row|map|object|index|lookup|shard|group|order|unique|host|idempotency|routing|dedupe)[_\-]key$')
 # Value forms: "quoted, may contain spaces" | 'quoted' | bare (optionally with a stray opening quote, e.g. cut-off lines)
 _ASSIGN_RE = re.compile(
     r'(?i)([A-Za-z0-9_.\-]*' + _SENS_STRONG + r'[A-Za-z0-9_.\-]*|' + _SENS_WEAK + r')'
-    r'(["\']?\s*[:=]\s*)'
-    r'(?:"([^"\n]*)"|\'([^\'\n]*)\'|(["\']?)([^"\'\s,;&}\]]+))'
+    r'(["\']?\s*(?:=>|[:=])\s*)'
+    r'(?:"([^"\n]*)"|\'([^\'\n]*)\'|(["\']?)([^"\'\s]+))'
 )
+_TRAIL_PUNCT = ",;)}]>"   # not part of a bare value when it ends the match: given back so "(token=abc)" stays readable
 # Words that follow "token:" / "auth:" etc. in ordinary diagnostics. Keep them: they are the clue, not the secret.
 _BENIGN_VALUES = {
     "true", "false", "none", "null", "nil", "yes", "no", "on", "off", "expired", "failed", "invalid",
@@ -141,10 +181,16 @@ def _mask_assignment(m):
         val, q, closing = m.group(4), "'", "'"
     else:
         val, q, closing = m.group(6), m.group(5), ""    # a closing quote, if any, stays in the text after the match
+    if re.fullmatch(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}", val):
+        return m.group(0)       # compose/shell reference like ${JD2_PASS}: shows WHERE the secret comes from, not the secret
+    trail = ""
+    if closing == "":
+        stripped = val.rstrip(_TRAIL_PUNCT)
+        trail, val = val[len(stripped):], stripped
     if (not val.strip("*•") or val.lower() in _BENIGN_VALUES or val.startswith("[REDACTED")
             or _NOT_SECRET_KEYS.match(key)):
         return m.group(0)
-    return f"{key}{sep}{q}[REDACTED]{closing}"
+    return f"{key}{sep}{q}[REDACTED]{closing}{trail}"
 
 _SECRET_PATTERNS = [
     # 1. Platform-specific high-entropy prefixes (near-zero false positives)
@@ -174,7 +220,7 @@ _SECRET_PATTERNS = [
     # password hashes (bcrypt, argon2, crypt $1$/$5$/$6$, yescrypt $y$): still worth not shipping out
     (r'\$2[abxy]?\$\d{2}\$[./A-Za-z0-9]{53}', '[REDACTED_HASH]'),
     (r'\$argon2[a-z]*\$[^\s\'"]{20,}', '[REDACTED_HASH]'),
-    (r'\$(?:[156]|y)\$[./A-Za-z0-9,=\-]{1,60}\$(?:[./A-Za-z0-9,=\-]{1,60}\$)?[./A-Za-z0-9]{20,}', '[REDACTED_HASH]'),
+    (r'\$(?:[156]|y|apr1)\$[./A-Za-z0-9,=\-]{1,60}\$(?:[./A-Za-z0-9,=\-]{1,60}\$)?[./A-Za-z0-9]{20,}', '[REDACTED_HASH]'),
 
     # 2. Private keys & certificates (also matches PKCS#8 "BEGIN PRIVATE KEY")
     (r'-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----', '[REDACTED_PRIVATE_KEY]'),
@@ -189,7 +235,9 @@ _SECRET_PATTERNS = [
     (r'(?i)\b((?:set-)?cookie:)[ \t]*[^\n]+', r'\1 [REDACTED]'),
     (r'(?i)(x-amz-(?:signature|credential|security-token)=)[^&\s"\']+', r'\1[REDACTED]'),
     # scheme://user:pass@host. The user may be EMPTY (redis://:pass@host)
-    (r'(?i)\b([a-z][a-z0-9+.\-]*)://([^:/\s@]*):([^@\s/]+)@', r'\1://\2:[REDACTED]@'),
+    (r'(?i)\b([a-z][a-z0-9+.\-]*)://([^:/\s@]*):([^/\s]+)@', r'\1://\2:[REDACTED]@'),
+    # XML/HTML style: <password>value</password>, <apiKey>value</apiKey>
+    (r'(?i)(<[A-Za-z0-9_.\-]*(?:password|passwd|secret|token|api[_\-]?key|credential)[A-Za-z0-9_.\-]*>)([^<\n]+)(</)', r'\1[REDACTED]\3'),
 
     # 4. CLI flags: --password hunter2
     (r'(?i)(--?(?!no-|skip-|disable-|ignore-)[a-z][a-z0-9-]*?(?:password|passwd|pwd|token|secret|api-?key|auth-?key|access-?key)[ ]+)(?!-)(\S+)', r'\1[REDACTED]'),
@@ -226,11 +274,11 @@ def _build_known_secrets() -> list:
         v = (v or "").strip()
         if len(v) >= 8 and v.lower() not in _BENIGN_VALUES and (re.search(_SENS_STRONG, k, re.IGNORECASE) or re.search(_SENS_WEAK, k, re.IGNORECASE)):
             vals.add(v)
-    lookup = dict(_DOTENV_PAIRS)
     for name in (n.strip() for n in os.environ.get("ORACLE_MASK_ENV", "").split(",")):
-        v = (os.environ.get(name) or lookup.get(name) or "").strip() if name else ""
-        if len(v) >= 8 and v.lower() not in _BENIGN_VALUES:
-            vals |= {x for x in _value_variants(v) if len(x) >= 8}
+        if not name: continue
+        for v in {(os.environ.get(name) or "").strip()} | {(val or "").strip() for k, val in _DOTENV_PAIRS if k == name}:
+            if len(v) >= 8 and v.lower() not in _BENIGN_VALUES:
+                vals |= {x for x in _value_variants(v) if len(x) >= 8}
     return sorted(vals, key=len, reverse=True)
 
 _KNOWN_SECRETS = _build_known_secrets()
@@ -1393,7 +1441,8 @@ _SHELL_CONTROL_CHARS = ";&|<>"
 _SAFE_EXAMPLE_SUFFIX = ("example", "sample", "template", "dist")
 _SECRET_PATH_RE = re.compile(
     r'(?i)(^|/)(\.env(\.[^/]*)?|\.ssh|\.gnupg|\.aws|\.netrc|\.git-credentials|\.docker/config\.json|'
-    r'id_(rsa|ed25519|ecdsa|dsa)(\.pub)?|shadow|gshadow|secrets?|[^/]*\.(pem|key|p12|pfx|kdbx|age|gpg|asc))(/|$)|/proc/\d+/environ')
+    r'id_(rsa|ed25519|ecdsa|dsa)(\.pub)?|shadow|gshadow|secrets?|[^/]*\.(pem|key|p12|pfx|kdbx|age|gpg|asc)|'
+    r'config\.php|\.htpasswd|\.pgpass|\.my\.cnf|\.npmrc|\.pypirc|acme\.json|wg[^/]*\.conf)(/|$)|/proc/\d+/environ')
 
 def _has_unquoted_control_operator(command: str) -> bool:
     """Detect shell control/redirection characters outside quoted/escaped arguments."""
@@ -1552,6 +1601,13 @@ def check_readonly(argv: list[str]):
     for tok in argv:
         if _SECRET_PATH_RE.search(tok) and not tok.lower().endswith(tuple("." + s for s in _SAFE_EXAMPLE_SUFFIX)):
             return False, f"'{tok}' looks like a secrets file", None
+
+    if argv[0] == "grep":
+        for i, tok in enumerate(argv[1:], 1):
+            short = tok.startswith("-") and not tok.startswith("--") and (set(tok[1:]) & {"r", "R"})
+            if (short or tok in {"--recursive", "--dereference-recursive", "--directories=recurse"}
+                    or (tok in {"-d", "--directories"} and argv[i + 1:i + 2] == ["recurse"])):
+                return False, "recursive grep can read secret files it never names; grep specific files instead", None
 
     # Special validators are required for command families where positional
     # arguments can change state even though the command prefix looks harmless.
@@ -2358,6 +2414,8 @@ HELP["overview"] = """[[t:oracle]] — terminal AI assistant & diagnostics engin
     ORACLE_CONTEXT      path of the context file (default: ~/.oracle/context.md)
     ORACLE_MASK_ENV     comma-separated names of .env variables to mask BY VALUE in everything sent to the model,
                         e.g. NEXTDNS_URL,SERVER_HC_URL,KUMA_HC_URL (secret-named variables are masked automatically)
+    ORACLE_ENV_GLOB     comma-separated globs of more .env files whose values are masked the same way (never exported),
+                        e.g. /opt/stacks/*/.env  (a pattern that matches nothing, or an unreadable file, prints a warning)
     NO_COLOR            disable colors
   Context file: `oracle context init` then `oracle context edit`. Describe your host, stacks, conventions and rules once;
   every answer becomes less generic. Never put secrets in it: it is sent with every request.
@@ -2479,7 +2537,9 @@ HELP["agent"] = """[[t:oracle agent]] — the AI investigates, you approve each 
   • unquoted shell operators, pipes and redirects are rejected; quoted regex/format punctuation is allowed
   • sudo, follow flags (-f) and write flags are rejected
   • ip permits only address/route/link/neighbour/rule inspection; git branch permits listing/inspection only
-  • files that look like secrets (.env, .ssh, *.pem, *.key, shadow, secrets/, ...) are refused
+  • files that look like secrets (.env, .ssh, *.pem, *.key, shadow, secrets/, config.php, .htpasswd, wg*.conf ...) are refused
+  • recursive grep (-r/-R) is refused: it can read secret files it never names
+  • `docker inspect`: every environment variable value is masked, and --format templates that read Env are refused
   • 20 second timeout per command; at most --steps commands (default 8); it cannot run fixes, only tell you what to run
   Each command request consumes one step; each investigation round uses an API request. Mind the free-tier quota.
   Attach notes or expected behavior with -a to provide background for the investigation.
