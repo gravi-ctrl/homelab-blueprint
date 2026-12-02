@@ -6,7 +6,7 @@
 #   • Streams AI responses; smart log handling deduplicates repeated lines, preserves original line numbers, and prioritizes error windows when trimming.
 #   • Automatically tries fallback models on HTTP 429/404/500/502/503/504 and connection errors, using a configured model cascade.
 #   • Best-effort redaction of recognized API keys, tokens, passwords, URL credentials, env-style secrets, private keys and certificates in submitted text and collected output.
-#   • Secret-named `.env` values are also masked by value; `ORACLE_MASK_ENV` opts in more (e.g. health-check URLs whose path is the secret).
+#   • Secret-named `.env` values and `_API`-suffixed names are also masked by value; `ORACLE_MASK_ENV` adds more.
 #   • `commit`, `pr`, `changelog`: drafts commit messages from diffs, PR titles/descriptions from commits and diffs, and changelog entries from Git history.
 #   • `logs`: gathers available Docker/container/host context or systemd status and journal data, then diagnoses with evidence and next steps.
 #   • `review`: runs available, file-type-appropriate linters and checks (ShellCheck, Hadolint, Ruff, ansible-lint...) before AI triage.
@@ -16,6 +16,30 @@
 #   • Accepts multiple text-file attachments across chat, piped input, Git, logs, review, run, do and agent workflows.
 #   • Optional setup context from `~/.oracle/context.md` (overridable with `ORACLE_CONTEXT`), sanitized and included in requests unless disabled.
 #   • `/paste`: send multiline input via explicit marker; enables bracketed paste for single-message pastes.
+# ==================================================================================================================
+# ── Audit: which .env values reach the model unmasked? ────────────────────────
+# Run after adding/renaming a stack or variable, or after changing ORACLE_ENV_GLOB.
+# Prints variable NAMES only, never values. Anything listed here is NOT masked by value
+# and would be sent to Gemini as-is if it appears in logs, output or attachments.
+# Fix: give it a secret-looking name (_TOKEN, _PASSWORD, _API...) or add it to ORACLE_MASK_ENV.
+#
+#   python3 -c "
+#   import oracle as o
+#   m = set(o._KNOWN_SECRETS)
+#   for k, v in o._DOTENV_PAIRS:
+#       if len(v) >= 8 and v not in m: print(k)
+#   " | sort -u
+#
+# Short values (< 8 chars) are never masked by value; list secret-named ones with:
+#
+#   python3 -c "
+#   import oracle as o, re
+#   for k, v in o._DOTENV_PAIRS:
+#       if v and len(v) < 8 and (re.search(o._SENS_STRONG, k, re.I) or re.search(o._SENS_WEAK, k, re.I)): print(k)
+#   " | sort -u
+#
+# Not covered: secrets hardcoded in scripts or compose files and not present in a loaded .env;
+# only the regex sanitizer protects those.
 
 import argparse
 import difflib
@@ -261,6 +285,10 @@ def _value_variants(v: str) -> set:
                 out.add(seg)
     return out
 
+# Variable names that END in _API (HOMEPAGE_VAR_PAPERLESS_API, ...) hold an API token, but "api" alone is too common in
+# free text to put in _SENS_STRONG. Only the .env NAME is tested with this, never log text.
+_API_SUFFIX_NAME = re.compile(r"(?i)(?:^|[_\-])api$")
+
 def _build_known_secrets() -> list:
     """Literal values masked by VALUE wherever they show up, whatever the surrounding format (the variable NAME is
     only used here, at startup, to find the value; it never has to appear in a log).
@@ -272,7 +300,7 @@ def _build_known_secrets() -> list:
     vals = set()
     for k, v in pairs:
         v = (v or "").strip()
-        if len(v) >= 8 and v.lower() not in _BENIGN_VALUES and (re.search(_SENS_STRONG, k, re.IGNORECASE) or re.search(_SENS_WEAK, k, re.IGNORECASE)):
+        if len(v) >= 8 and v.lower() not in _BENIGN_VALUES and (re.search(_SENS_STRONG, k, re.IGNORECASE) or re.search(_SENS_WEAK, k, re.IGNORECASE) or _API_SUFFIX_NAME.search(k)):
             vals.add(v)
     for name in (n.strip() for n in os.environ.get("ORACLE_MASK_ENV", "").split(",")):
         if not name: continue
