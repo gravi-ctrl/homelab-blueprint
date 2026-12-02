@@ -56,7 +56,7 @@ source $ZSH/oh-my-zsh.sh
 # ==============================================================================
 export assets="/data/assets"
 export HISTFILE=~/.zsh_history
-export HISTSIZE=10000
+export HISTSIZE=12000
 export SAVEHIST=10000
 umask 0022
 
@@ -79,6 +79,8 @@ setopt HIST_IGNORE_SPACE       # LEADING SPACE = NOT SAVED (Use for passwords/ty
 # Junk Command Filter (Prevents these from cluttering history)
 HISTORY_IGNORE="(ls|ll|pwd|exit|clear|reboot|history|zsh|htop|top)"
 
+# Hold each line back (return 1) and only save it from precmd if it wasn't
+# "command not found" (127); fc -AI writes it out now so SHARE_HISTORY syncs.
 zshaddhistory() {
     local cmd="${1%${1##*[![:space:]]}}"
     [[ -z "$cmd" || "$cmd" == " "* ]] && return 1
