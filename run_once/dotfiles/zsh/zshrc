@@ -80,13 +80,22 @@ setopt HIST_IGNORE_SPACE       # LEADING SPACE = NOT SAVED (Use for passwords/ty
 HISTORY_IGNORE="(ls|ll|pwd|exit|clear|reboot|history|zsh|htop|top)"
 
 zshaddhistory() {
-    local cmd="${1%%$'\n'}" # Strip trailing newline
-    # If command is in junk list, return 1 to reject it
-    if [[ "$cmd" =~ ^($HISTORY_IGNORE)([[:space:]].*|$) ]]; then
-        return 1
-    fi
-    return 0
+    local cmd="${1%${1##*[![:space:]]}}"
+    [[ -z "$cmd" || "$cmd" == " "* ]] && return 1
+    [[ "$cmd" =~ ^($HISTORY_IGNORE)([[:space:]].*|$) ]] && return 1
+    _LAST_CMD="$cmd"
+    return 1
 }
+
+_save_if_valid() {
+    local rc=$?
+    if [[ $rc -ne 127 && -n $_LAST_CMD ]]; then
+        print -sr -- "$_LAST_CMD"
+        fc -AI
+    fi
+    _LAST_CMD=
+}
+precmd_functions=(_save_if_valid $precmd_functions)
 
 # ==============================================================================
 # 4. INPUT BEHAVIOR & KEYBINDINGS
