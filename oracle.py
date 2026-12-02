@@ -2196,7 +2196,7 @@ def interactive_chat(model: str, history: list[dict] | None = None):
                 reply = stream_gemini(history, model)
                 if reply: history.append({"role": "assistant", "content": reply})
                 continue
-            history.append({"role": "user", "content": prompt})
+            history.append({"role": "user", "content": clean_piped_text(prompt)})
             trim_history(history, pinned)
             print(paint("1;34", "[AI] ", sys.stdout), end="", flush=True)
             reply = stream_gemini(history, model)

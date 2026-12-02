@@ -251,19 +251,85 @@ On a fresh OS there's no `~/.ssh/known_hosts`. The first `git clone git@github.c
 
 ## 13. `oracle`: Terminal AI Help
 
-`oracle` is a terminal helper for debugging container crashes, reviewing scripts, and asking about system status through Google Gemini, without leaving the shell.
+`oracle` is my terminal assistant, built on Google Gemini. It does one-off questions, piped input, git writing (commits, PRs, changelogs), container and service diagnosis, code review, command generation, read-only investigations and host health checks, all without leaving the shell. The README lists the commands. This section is about the rules that keep it safe to run on the server.
 
 ### 1. Secrets are scrubbed before anything is sent
-Sending logs or configs to a cloud API could leak real credentials. Before any request is built, `clean_piped_text()` scrubs the text in memory. It removes high-entropy tokens (`gsk_...`, `ghp_...`, `AIzaSy...`), private key blocks (`-----BEGIN PRIVATE KEY-----`), database connection URIs, and generic secret assignments (`password=`, `token=`). This happens in RAM before the HTTP request exists, so live secrets never leave the server.
 
-### 2. Fallback when Google is overloaded (503)
-On Google AI Studio's free tier, the main models (`gemini-3.5-flash`) often return `503 Service Unavailable` at busy times, especially with big prompts (a 400-line script or a log dump). So `stream_gemini()` has a `MODEL_CASCADE` fallback:
-`gemini-3.5-flash` > `gemini-flash-lite-latest` > `gemini-3.5-flash-lite`
-On a 503 it switches straight to the lighter `-lite` model, which rarely gets turned away, and keeps streaming the answer.
+Sending logs or configs to a cloud API could leak real credentials, so every piece of collected text goes through `clean_piped_text()` first. It works in memory, before the HTTP request exists. It is best effort: it catches what it recognizes, and I treat it as a safety net, not a guarantee.
 
-### 3. Bad input from pipes
-* **Broken logs:** a crashed container can output bytes that aren't valid UTF-8, and `sys.stdin.read()` would crash with `UnicodeDecodeError`. `oracle` reads with `sys.stdin.buffer.read().decode('utf-8', errors='replace')`, so messy logs never break it.
-* **Empty pipes:** if a service has no logs (`cat /dev/null | oracle`), a normal prompt hits `EOFError` right away. `oracle` checks for empty or whitespace-only input and exits with a short notice.
+It masks in four ways:
+* **Known formats.** Prefixed tokens (Gemini, Groq, GitHub, GitLab, AWS, Slack, Stripe, npm, PyPI, Telegram and more), JWTs, private keys and certificates (including keys cut off by `--tail`), and password hashes.
+* **Network and CLI patterns.** `Authorization` headers, cookies, `scheme://user:pass@host` URLs, and flags like `--password x`, `mysql -pSECRET` and `curl -u`.
+* **Assignments.** `PASSWORD=x`, `"api_key": "x"`, `token: x`. Words like `expired` or `denied` after `token:` are kept on purpose, because they are the clue, not the secret.
+* **By value.** At startup, `oracle` reads every `.env` entry whose name looks secret and masks that exact value wherever it shows up, whatever the surrounding format. `ORACLE_MASK_ENV` (comma-separated variable names) adds more, for values whose name gives nothing away, like a health-check URL where the path is the secret.
+
+It runs on stdin, attached files, git diffs and commit logs, container and unit facts, linter output, the output and command line of `oracle run`, agent command output, digest evidence, the context file, and the messages I type in chat (including `/paste`). Masking happens *before* any cut to a shorter length, so a cut can't split a secret in half and hide it from the patterns.
+
+**Known limit:** short questions, hints and requests typed on the command line (`oracle "…"`, `do`, `agent`, `commit`, `logs <name> "…"`) are not scrubbed. Chat messages, `/paste`, pipes and files are.
+
+### 2. Fallback when a model is busy or rate-limited
+
+On the free tier, any model can answer `429` (per-model quota), `404` (not available to my key) or `5xx` (Google capacity spike). `api_request()` handles that for every call, streaming or not:
+
+* **What triggers a switch:** HTTP 429, 404, 500, 502, 503, 504, and connection errors.
+* **The order:** the model I asked for, then `GEMINI_MODEL` (the default), then `LITE_CASCADE`: `gemini-flash-lite-latest`, `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`. Duplicates are skipped.
+* **Defaults:** the default model is `gemini-flash-lite-latest`. `--deep` uses `GEMINI_DEEP_MODEL` (default `gemini-flash-latest`), and if that one is limited it drops down the lite chain.
+* **Why per model:** free-tier quota is per model, so another model usually still works. A switch is announced on stderr, so I always know which model answered.
+* **Other errors** (401, 400 and so on) stop immediately and print the API's message, because another model won't fix them.
+
+### 3. Bad and huge input
+
+* **Broken logs:** a crashed container can output bytes that aren't valid UTF-8, and a plain read would crash with `UnicodeDecodeError`. `oracle` reads stdin as bytes and decodes with `errors='replace'`, so messy logs never break it.
+* **Empty pipes:** if a service has no logs (`cat /dev/null | oracle`), `oracle` sees empty input with no question and no attachment, prints a short notice and exits 0.
+* **Log view:** when input looks like a log, it is rewritten into a compact, numbered view. A message seen more than 4 times collapses into one line with a count and the last line number (`[x37 similar; last at line 912]`). Timestamps, UUIDs, hex and long numbers are ignored when comparing, so repeats with different timestamps still collapse. Short numbers (ports, exit codes) stay distinct.
+* **Trimming:** if the view is still too big, it keeps the first 20 lines (startup), the first errors with context (usually the root cause), later errors with thin context, and the end of the log (how it ended). Line numbers always refer to the *original* log, so "line 312" means the same thing to me and to the model.
+* **Budget:** total input is capped at 200,000 characters and shared across stdin and all attachments.
+
+### 4. `oracle do`: one command, tiered confirmation
+
+`oracle do "…"` turns plain English into exactly one command, with an explanation and a risk label. The model's label is only a starting point. A second check, regex tables in `oracle.py`, classifies the command on its own, and the higher of the two wins:
+
+| Level | What happens |
+|---|---|
+| **safe** | Runs after `y`. |
+| **caution** (sudo, `mv`/`cp`, `sed -i`, chmod/chown, restarts, installs, git state changes) | Same prompt, with the reason shown. |
+| **destructive** (deletes, `>` overwrite, `docker rm`/`prune`, `git reset --hard`, force-push, `terraform destroy`, reboot, firewall flush, `curl \| sh` and so on) | I must type a random code word (like `maple42`) before it runs. |
+| **blocked** (recursive delete of system or home dirs, writes to disk devices, `mkfs`, fork bombs) | `oracle` refuses to run it. I can edit it into something safer, or run it myself. |
+
+A typed code word beats `y` on purpose: the destructive prompt can't be passed by muscle memory. If I edit a command, it is re-classified from scratch, so editing can't sneak past the checks. With `-p` or without a TTY, `oracle do` only prints the command and never runs it.
+
+### 5. `oracle agent`: read-only by construction
+
+`oracle agent "…"` lets the model investigate by *requesting* commands. It can't run anything itself. Every request passes through these gates:
+
+* **One plain command, no shell.** The command is split into arguments and executed directly. Unquoted `; & | < >` and multi-line input are rejected. Quoted punctuation is treated as data, so `grep 'a\|b'` and Docker `--format` templates work. Since no shell is involved, globs are never expanded.
+* **Allowlist.** Only commands in `READONLY_RULES` run: `docker ps/logs/inspect/stats/…`, `systemctl status/list-*`, `journalctl`, `git status/log/diff/show`, `df`, `free`, `ls`, `cat`, `grep` and similar. Anything else, including `sudo`, is "not on the read-only allowlist".
+* **Dangerous flags are forbidden** per command: `-f/--follow` (would hang), `journalctl --vacuum-*`, `dmesg --clear`, `date --set`.
+* **Families that look harmless but can change state** have their own checks: `ip` is limited to inspection (`addr`, `route`, `link`, `neigh`, `rule`), and `git branch` to listing.
+* **No secret files.** Any argument that looks like `.env`, `.ssh`, `*.pem`, `*.key`, `*.age`, `shadow`, `/proc/<pid>/environ` and similar is refused. `.env.example`, `.sample`, `.template` and `.dist` are allowed.
+* **Human approval for each command:** `y`, `n`, `a` (always, for that command prefix, this session only) or `q`. Without a TTY, every command is denied.
+* **Bounded:** `docker logs`, `journalctl` and `docker stats` get tail or no-stream limits added if I didn't set them. Output is redacted and capped at 12,000 characters, and commands time out after 20 s.
+* **Step budget:** 8 commands by default (`--steps`, max 20). Blocked and declined requests count too, so the model can't loop on forbidden commands. When the budget runs out, it must write its report from what it has.
+
+The model is also told to separate observed facts from hypotheses, to say "not checked" rather than "no errors", and to finish with `UNDETERMINED` when the evidence doesn't point anywhere. It can propose fixes, but it can't make changes.
+
+### 6. `oracle digest`: checks first, AI only explains
+
+`digest` is built to be wrapped by cron-guard (§17). The checks are plain code. The AI never decides *whether* something is wrong, only explains what the checks found.
+
+* **What it checks:** containers (restarting, unhealthy, exited non-zero, OOM-killed, restart count up since the last run), disk usage and inodes (`--disk-warn`, default 85%), low memory, failed systemd units, and the journal (kernel OOM kills, one error repeated many times). Lower-severity items are printed as notes and never trigger an alert. `--ignore NAME` skips a container or unit.
+* **Exit codes:** `0` healthy, `1` problems found, `2` blind: every check had to be skipped, so nothing was actually checked. A blind digest must never look healthy.
+* **Output order matters.** cron-guard forwards only the *last* lines of output. So the headline comes first, then the raw results, then the AI briefing last, so the briefing is what lands in Telegram.
+* **Repeat-friendly:** the briefing is cached for 6 hours, keyed on the set of problems (numbers like `91%` → `92%` are ignored). The wording is constant and only digits change between a fresh and a reused briefing. Since cron-guard's fingerprint ignores digits (§17), a still-failing digest looks like the *same* failure and doesn't re-alert every run.
+* **State** lives in `~/.oracle/digest_state.json`: restart counters and the journal baseline. After a run, the journal window is "since the last run", capped at 24 h, so a fixed problem stops alerting on the next run instead of lingering for a day. A manual `--since` never moves that baseline, so a quick check can't make the next scheduled run skip things. If the state file can't be read or written, the digest still runs (it just can't say "restarted since last run"). `--no-state` starts fresh and `--no-ai` skips the briefing.
+
+### 7. Optional context file
+
+`~/.oracle/context.md` (override with `ORACLE_CONTEXT`) holds a few lines about my setup: stacks, proxy, backups, tools, and what I want or don't want suggested. `oracle context init|edit|show|path` manages it.
+
+* It is sent with **every** request, so no secrets belong in it. It is also run through the scrubber, as a safety net.
+* It is created with mode `600`, capped at 8,000 characters, and ignored while it's still the untouched template (no wasted tokens).
+* `--no-context` turns it off for one run.
 
 ---
 
@@ -436,8 +502,11 @@ Terraform is never applied from my workstation:
 - Wondering what the deployer checks for a stack? Run `gitops-deploy.sh --verify <stack>`. It prints the baseline (ports and HTTP endpoints) and runs the checks without deploying. (§16)
 
 **Tools**
-- Piping Docker logs to `oracle`? Use `2>&1` (e.g. `docker logs container 2>&1 | oracle`). Docker sends app logs to stderr, which a plain `|` skips. (§13)
-- `oracle` hitting Google 503 errors? It switches to `-lite` models by itself. You can also set `GEMINI_MODEL='gemini-flash-lite-latest'` in `.env` to make the lighter model the default. (§13)
+- Piping Docker logs to `oracle`? Use `2>&1` (e.g. `docker logs container 2>&1 | oracle`). Docker sends app logs to stderr, which a plain `|` skips. Or skip the redirect: `oracle logs <container>` gathers logs and container facts itself. (§13)
+- `oracle` hitting Google 503 or 429 errors? It switches down the `-lite` chain by itself. The default is already `gemini-flash-lite-latest`: set `GEMINI_MODEL` in `.env` to change it, or use `--deep` for the heavier model. (§13.2)
+- Typing a secret into an `oracle "…"` question or a `do` / `agent` / `commit` hint? Those command-line arguments are not scrubbed, while chat, `/paste`, pipes and files are. Don't put real secrets there. (§13.1)
+- `oracle do` refuses blocked commands and asks for a typed code word on destructive ones. `oracle agent` can only run allowlisted read-only commands, one at a time, with your approval. (§13.4–13.5)
+- Wrapping `oracle digest` in cron-guard? Exit `1` means problems and `2` means it couldn't check anything. The AI briefing is printed last on purpose. (§13.6, §17)
 - Running `doc-injector.py`? Run it on your dev machine before committing, never on the server. (§14)
 - `doc-injector.py` not re-checking a script? It hashes the code without the `@CAPABILITIES` block. Use `--force` to skip the cache. (§14)
 
