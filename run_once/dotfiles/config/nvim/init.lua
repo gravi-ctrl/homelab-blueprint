@@ -251,6 +251,18 @@ do
     group = vim.api.nvim_create_augroup('kickstart-highlight-yank', { clear = true }),
     callback = function() vim.hl.on_yank() end,
   })
+  -- Keep secrets out of Neovim's side files: no undo/swap/backup for .env files
+  vim.api.nvim_create_autocmd({ 'BufNewFile', 'BufReadPre' }, {
+    desc = 'No undo/swap/backup files for .env files',
+    group = vim.api.nvim_create_augroup('no-side-files-for-env', { clear = true }),
+    pattern = { '.env', '.env.*', '*.env' },
+    callback = function()
+      vim.opt_local.undofile = false
+      vim.opt_local.swapfile = false
+      vim.opt_local.backup = false
+      vim.opt_local.writebackup = false
+    end,
+  })
 end
 
 -- ============================================================
