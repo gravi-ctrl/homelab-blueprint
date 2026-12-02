@@ -5,8 +5,8 @@
 # @CAPABILITIES:
 #   • Streams AI responses; smart log handling deduplicates repeated lines, preserves original line numbers, and prioritizes error windows when trimming.
 #   • Automatically tries fallback models on HTTP 429/404/500/502/503/504 and connection errors, using a configured model cascade.
-#   • Best-effort redaction of recognized API keys, tokens, passwords, URL credentials, env-style secrets, private keys and certificates in submitted text and collected output.
-#   • Secret-named `.env` values and `_API`-suffixed names are also masked by value; `ORACLE_MASK_ENV` adds more.
+#   • Best‑effort redaction of recognized API keys, tokens, passwords, URL credentials, env‑style secrets and their base64, percent‑encoded or JSON‑escaped forms.
+#   • Secret-named `.env` values are also masked by value; `ORACLE_MASK_ENV` opts in more (e.g. health-check URLs whose path is the secret).
 #   • `commit`, `pr`, `changelog`: drafts commit messages from diffs, PR titles/descriptions from commits and diffs, and changelog entries from Git history.
 #   • `logs`: gathers available Docker/container/host context or systemd status and journal data, then diagnoses with evidence and next steps.
 #   • `review`: runs available, file-type-appropriate linters and checks (ShellCheck, Hadolint, Ruff, ansible-lint...) before AI triage.
@@ -42,6 +42,7 @@
 # only the regex sanitizer protects those.
 
 import argparse
+import base64
 import difflib
 import glob
 import hashlib
@@ -57,6 +58,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 from collections import Counter
 from pathlib import Path
 
@@ -285,6 +287,16 @@ def _value_variants(v: str) -> set:
                 out.add(seg)
     return out
 
+def _encoded_variants(v: str) -> set:
+    """Common re-encodings of a secret value (percent-encoded, base64, JSON-escaped). Exact standalone forms only:
+    a base64 blob that merely CONTAINS the secret at another alignment is still the regex sanitizer's job."""
+    out = {urllib.parse.quote(v, safe=""), urllib.parse.quote_plus(v), json.dumps(v)[1:-1]}
+    raw = v.encode("utf-8", "replace")
+    for enc in (base64.b64encode(raw), base64.urlsafe_b64encode(raw)):
+        t = enc.decode()
+        out |= {t, t.rstrip("=")}
+    return {x for x in out if x != v and len(x) >= 8}
+
 # Variable names that END in _API (HOMEPAGE_VAR_PAPERLESS_API, ...) hold an API token, but "api" alone is too common in
 # free text to put in _SENS_STRONG. Only the .env NAME is tested with this, never log text.
 _API_SUFFIX_NAME = re.compile(r"(?i)(?:^|[_\-])api$")
@@ -307,6 +319,8 @@ def _build_known_secrets() -> list:
         for v in {(os.environ.get(name) or "").strip()} | {(val or "").strip() for k, val in _DOTENV_PAIRS if k == name}:
             if len(v) >= 8 and v.lower() not in _BENIGN_VALUES:
                 vals |= {x for x in _value_variants(v) if len(x) >= 8}
+    for v in list(vals):          # the same secret as it appears in URLs, Basic-auth-style blobs and JSON logs
+        vals |= _encoded_variants(v)
     return sorted(vals, key=len, reverse=True)
 
 _KNOWN_SECRETS = _build_known_secrets()
