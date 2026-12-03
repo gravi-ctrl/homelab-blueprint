@@ -258,14 +258,16 @@ On a fresh OS there's no `~/.ssh/known_hosts`. The first `git clone git@github.c
 Sending logs or configs to a cloud API could leak real credentials, so every piece of collected text goes through `clean_piped_text()` first. It works in memory, before the HTTP request exists. It is best effort: it catches what it recognizes, and I treat it as a safety net, not a guarantee.
 
 It masks in four ways:
-* **Known formats.** Prefixed tokens (Gemini, Groq, GitHub, GitLab, AWS, Slack, Stripe, npm, PyPI, Telegram and more), JWTs, private keys and certificates (including keys cut off by `--tail`), and password hashes.
+* **Known formats.** Prefixed tokens (Gemini, Groq, GitHub, GitLab, AWS, Slack, Stripe, npm, PyPI, Telegram and more), JWTs, private keys and certificates (including keys cut off by `--tail`), and password hashes (including htpasswd `apr1`), and WireGuard preshared keys.
 * **Network and CLI patterns.** `Authorization` headers, cookies, `scheme://user:pass@host` URLs, and flags like `--password x`, `mysql -pSECRET` and `curl -u`.
-* **Assignments.** `PASSWORD=x`, `"api_key": "x"`, `token: x`. Words like `expired` or `denied` after `token:` are kept on purpose, because they are the clue, not the secret.
-* **By value.** At startup, `oracle` reads every `.env` entry whose name looks secret and masks that exact value wherever it shows up, whatever the surrounding format. `ORACLE_MASK_ENV` (comma-separated variable names) adds more, for values whose name gives nothing away, like a health-check URL where the path is the secret.
+* **Assignments.** `PASSWORD=x`, `"api_key": "x"`, `token: x`, PHP-style `'secret' => 'x'` and `<password>x</password>`. Unquoted values are masked to the end, even if they contain `;`, `,` or `&`. A `${VAR}` reference is left visible, because it shows where the secret comes from. Words like `expired` or `denied` after `token:` are kept on purpose, because they are the clue, not the secret.
+* **By value.** At startup, `oracle` reads every `.env` entry whose name looks secret (`PASSWORD`, `TOKEN`, `KEY`, `DBPASS`, a trailing `_API` and similar) and masks that exact value wherever it shows up, whatever the surrounding format. It also masks the common re-encodings of each value (percent-encoded, base64, JSON-escaped), so a password inside a URL or an auth header doesn't get through. Values shorter than 8 characters are skipped. Besides `/opt/rabbit-hole/.env`, `ORACLE_ENV_GLOB` (comma-separated globs, e.g. `/opt/stacks/*/.env`) adds the stacks' and scripts' `.env` files. They are read only for masking, never loaded into oracle's own environment, and a pattern that matches nothing, or an unreadable file, prints a warning. The `.env` parser follows Compose rules: a `#` inside a value is part of the value, and only ` #` starts a comment. `ORACLE_MASK_ENV` (comma-separated variable names) adds more, for values whose name gives nothing away, like a health-check URL where the path is the secret.
 
 It runs on stdin, attached files, git diffs and commit logs, container and unit facts, linter output, the output and command line of `oracle run`, agent command output, digest evidence, the context file, and the messages I type in chat (including `/paste`). Masking happens *before* any cut to a shorter length, so a cut can't split a secret in half and hide it from the patterns.
 
-**Known limit:** short questions, hints and requests typed on the command line (`oracle "…"`, `do`, `agent`, `commit`, `logs <name> "…"`) are not scrubbed. Chat messages, `/paste`, pipes and files are.
+**Known limit:** short questions, hints and requests typed on the command line (`oracle "…"`, `do`, `agent`, `commit`, `logs <name> "…"`) are not scrubbed. Chat messages, `/paste`, pipes and files are. Secrets that never passed through a loaded `.env` (credentials an app generates and stores itself, such as Nextcloud's `config.php`) are caught only by the patterns above, so I don't pipe or attach those files.
+
+**Checking coverage.** The comments in `oracle.py` hold a snippet that lists the `.env` variables that are *not* masked by value (names only, never values). I rerun it after adding a stack or variable, or after changing `ORACLE_ENV_GLOB`.
 
 ### 2. Fallback when a model is busy or rate-limited
 
@@ -302,11 +304,13 @@ A typed code word beats `y` on purpose: the destructive prompt can't be passed b
 
 `oracle agent "…"` lets the model investigate by *requesting* commands. It can't run anything itself. Every request passes through these gates:
 
-* **One plain command, no shell.** The command is split into arguments and executed directly. Unquoted `; & | < >` and multi-line input are rejected. Quoted punctuation is treated as data, so `grep 'a\|b'` and Docker `--format` templates work. Since no shell is involved, globs are never expanded.
+* **One plain command, no shell.** The command is split into arguments and executed directly. Unquoted `; & | < >` and multi-line input are rejected. Quoted punctuation is treated as data, so `grep 'a\|b'` and Docker `--format` templates work except ones that read Env. Since no shell is involved, globs are never expanded.
 * **Allowlist.** Only commands in `READONLY_RULES` run: `docker ps/logs/inspect/stats/…`, `systemctl status/list-*`, `journalctl`, `git status/log/diff/show`, `df`, `free`, `ls`, `cat`, `grep` and similar. Anything else, including `sudo`, is "not on the read-only allowlist".
 * **Dangerous flags are forbidden** per command: `-f/--follow` (would hang), `journalctl --vacuum-*`, `dmesg --clear`, `date --set`.
 * **Families that look harmless but can change state** have their own checks: `ip` is limited to inspection (`addr`, `route`, `link`, `neigh`, `rule`), and `git branch` to listing.
-* **No secret files.** Any argument that looks like `.env`, `.ssh`, `*.pem`, `*.key`, `*.age`, `shadow`, `/proc/<pid>/environ` and similar is refused. `.env.example`, `.sample`, `.template` and `.dist` are allowed.
+* **No secret files.** Any argument that looks like  `.env`, `.ssh`, `*.pem`, `*.key`, `*.age`, `shadow`, `config.php`, `.htpasswd`, `.pgpass`, `.my.cnf`, `.npmrc`, `.pypirc`, `acme.json`, `wg*.conf`, `/proc/<pid>/environ` and similar is refused. `.env.example`, `.sample`, `.template` and `.dist` are allowed.
+* **No recursive grep.** `grep -r`, `-R` and `--recursive` are refused. They can read secret files they never name, so the path check above wouldn't see them.
+* **`docker inspect` hides environment values.** Every `NAME=value` entry in its output becomes `NAME=[REDACTED]` before the normal scrubbing, and `--format` templates that read `Env` are refused.
 * **Human approval for each command:** `y`, `n`, `a` (always, for that command prefix, this session only) or `q`. Without a TTY, every command is denied.
 * **Bounded:** `docker logs`, `journalctl` and `docker stats` get tail or no-stream limits added if I didn't set them. Output is redacted and capped at 12,000 characters, and commands time out after 20 s.
 * **Step budget:** 8 commands by default (`--steps`, max 20). Blocked and declined requests count too, so the model can't loop on forbidden commands. When the budget runs out, it must write its report from what it has.
@@ -503,6 +507,7 @@ Terraform is never applied from my workstation:
 
 **Tools**
 - Piping Docker logs to `oracle`? Use `2>&1` (e.g. `docker logs container 2>&1 | oracle`). Docker sends app logs to stderr, which a plain `|` skips. Or skip the redirect: `oracle logs <container>` gathers logs and container facts itself. (§13)
+- Added a stack, or a `.env` in a new place? Make sure `ORACLE_ENV_GLOB` covers it and rerun the audit snippet in `oracle.py`. A `.env` that oracle never loads isn't masked by value. (§13.1)
 - `oracle` hitting Google 503 or 429 errors? It switches down the `-lite` chain by itself. The default is already `gemini-flash-lite-latest`: set `GEMINI_MODEL` in `.env` to change it, or use `--deep` for the heavier model. (§13.2)
 - Typing a secret into an `oracle "…"` question or a `do` / `agent` / `commit` hint? Those command-line arguments are not scrubbed, while chat, `/paste`, pipes and files are. Don't put real secrets there. (§13.1)
 - `oracle do` refuses blocked commands and asks for a typed code word on destructive ones. `oracle agent` can only run allowlisted read-only commands, one at a time, with your approval. (§13.4–13.5)
