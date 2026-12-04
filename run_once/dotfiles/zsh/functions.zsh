@@ -151,11 +151,15 @@ _dps_render() {
 
 dps() {
   emulate -L zsh
+  zmodload zsh/datetime   # provides EPOCHREALTIME
+
   local watch=0 interval=0.5 pattern="" color=0 frame
   local nl=$'\n' el=$'\e[K'
   # declare loop variables up front (re-running `local` on a set var prints it in zsh)
   local -a lines out
   local offset=0 rows body total maxoff key status_txt
+  local -F fetched=0 remain
+
   while (( $# )); do
     case $1 in
       -h|--help)
@@ -180,8 +184,12 @@ dps() {
   {
     printf '\e[?1049h\e[?25l\e[?7l'
     while true; do
-      frame=$(_dps_render "$pattern" $color)
-      lines=("${(@f)frame}")
+      # refetch only when the interval has elapsed
+      if (( EPOCHREALTIME - fetched >= interval )); then
+        frame=$(_dps_render "$pattern" $color)
+        lines=("${(@f)frame}")
+        fetched=$EPOCHREALTIME
+      fi
 
       rows=$(( ${LINES:-$(tput lines)} - 1 ))   # reserve 1 row for the footer
       body=$(( rows - 1 ))                       # header row stays pinned
@@ -203,8 +211,10 @@ dps() {
       printf '\e[J\e[90m%s · every %ss%s%s · q to quit\e[0m\e[K' \
         "$(date +%T)" "$interval" "${pattern:+ · filter: $pattern}" "$status_txt"
 
-      # wait for a key or timeout (replaces sleep)
-      if read -rsk1 -t $interval key; then
+      # wait only for the remaining part of the interval, or until a key arrives
+      remain=$(( interval - (EPOCHREALTIME - fetched) ))
+      (( remain < 0.01 )) && remain=0.01
+      if read -rsk1 -t $remain key; then
         case $key in
           j) (( offset++ )) ;;
           k) (( offset-- )) ;;
