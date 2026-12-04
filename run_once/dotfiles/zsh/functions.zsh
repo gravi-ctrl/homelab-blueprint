@@ -153,12 +153,15 @@ dps() {
   emulate -L zsh
   local watch=0 interval=0.5 pattern="" color=0 frame
   local nl=$'\n' el=$'\e[K'
+  # declare loop variables up front (re-running `local` on a set var prints it in zsh)
+  local -a lines out
+  local offset=0 rows body total maxoff key status_txt
   while (( $# )); do
     case $1 in
       -h|--help)
         print "usage: dps [-w [secs]] [regex]"
         print "  regex  show only matching rows (case-insensitive), e.g. dps unhealthy, dps 'exited|restart'"
-        print "  -w [secs]  live view, default every 0.5s; Ctrl+C to quit"
+        print "  -w [secs]  live view, default every 0.5s; j/k scroll, g/G top/bottom, q or Ctrl+C quit"
         return 0 ;;
       -w|--watch)
         watch=1
@@ -174,16 +177,42 @@ dps() {
     return
   fi
 
-  # Live view: alternate screen, no autowrap, cursor hidden; always restored on exit
   {
     printf '\e[?1049h\e[?25l\e[?7l'
     while true; do
       frame=$(_dps_render "$pattern" $color)
+      lines=("${(@f)frame}")
+
+      rows=$(( ${LINES:-$(tput lines)} - 1 ))   # reserve 1 row for the footer
+      body=$(( rows - 1 ))                       # header row stays pinned
+      (( body < 1 )) && body=1
+      total=$(( ${#lines} - 1 ))                 # rows excluding header
+      (( total < 0 )) && total=0
+      maxoff=$(( total > body ? total - body : 0 ))
+      (( offset > maxoff )) && offset=$maxoff
+      (( offset < 0 )) && offset=0
+
+      out=( "${lines[1]}" "${(@)lines[$(( 2 + offset )),$(( 1 + offset + body ))]}" )
+      frame=${(F)out}
+
+      status_txt=""
+      (( maxoff > 0 )) && status_txt=" · rows $(( offset + 1 ))-$(( offset + body < total ? offset + body : total ))/$total (j/k)"
+
       printf '\e[H'
       print -r -- "${frame//$nl/$el$nl}$el"
-      printf '\e[90m%s · every %ss%s · Ctrl+C to quit\e[0m\e[K\n\e[J' \
-        "$(date +%T)" "$interval" "${pattern:+ · filter: $pattern}"
-      sleep $interval
+      printf '\e[J\e[90m%s · every %ss%s%s · q to quit\e[0m\e[K' \
+        "$(date +%T)" "$interval" "${pattern:+ · filter: $pattern}" "$status_txt"
+
+      # wait for a key or timeout (replaces sleep)
+      if read -rsk1 -t $interval key; then
+        case $key in
+          j) (( offset++ )) ;;
+          k) (( offset-- )) ;;
+          g) offset=0 ;;
+          G) offset=$maxoff ;;
+          q) break ;;
+        esac
+      fi
     done
   } always {
     printf '\e[?7h\e[?25h\e[?1049l'
