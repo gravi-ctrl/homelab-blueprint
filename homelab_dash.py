@@ -2,12 +2,12 @@
 # @DESCRIPTION: Generates a self-contained, interactive HTML dashboard of all homelab scripts, cron schedules, and environment variables.
 # @FREQUENCY: At 05:00 (triggered by `backup-scripts-git.sh`)
 # @CAPABILITIES:
-#   • Generates a self-contained, interactive HTML dashboard consolidating script inventory, cron schedules, and tracked configuration variables.
+#   • Generates a self-contained, interactive HTML dashboard consolidating script inventory (excluding ignored directories), cron schedules, and tracked configuration variables.
 #   • Correlates scripts with user and root crontabs, displaying actual schedules, ownership, human-readable descriptions, and execution frequency.
 #   • Visualizes cron workloads through weekly heatmaps, monthly calendars, and chronological agendas for today and tomorrow.
 #   • Audits configuration-variable references between scripts and `.env.example`, highlighting missing declarations, undocumented usage, and unused variables.
-#   • Detects undocumented scripts and inconsistent configuration references, surfacing actionable warnings in dashboard summaries and searchable inventories.
-#   • Categorizes scripts by operational purpose and exposes documented capabilities, safeguards, execution context, and scheduling details.
+#   • Detects undocumented scripts (excluding ignored directories) and inconsistent configuration references, surfacing actionable warnings in dashboard summaries and searchable inventories.
+#   • Categorizes scripts (excluding ignored directories) by operational purpose and exposes documented capabilities, safeguards, execution context, and scheduling details.
 #   • Provides interactive search, directory filters, ownership filters, warning filters, and targeted views for frequent jobs and container tasks.
 
 

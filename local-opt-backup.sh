@@ -15,6 +15,7 @@
 #   • Sends a Telegram warning if containers stay unhealthy after backup completes.
 #   • Ensures the running‑stacks directory is owned by the script user so recovery can delete it
 #   • Verifies decrypted archive includes every configured backup path, aborting on missing items
+#   • Continues backup even if rclone listremotes fails, preventing premature abort
 # ==============================================================================
 # RESTORE:
 #   1. Stop Docker:         sudo systemctl stop docker

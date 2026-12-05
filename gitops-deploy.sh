@@ -12,6 +12,7 @@
 #   • Skips deployment when a weekly backup holds an exclusive lock, avoiding interference with backup operations.
 #   • Skips deployment when a manual hold file exists, allowing operators to pause GitOps cycles.
 #   • Provides a configurable grace period before deploying, which can be bypassed with --now
+#   • Retries git fetch up to three times with 15‑second delays, aborting on persistent failure.
 
 # ================================================================================================
 

@@ -13,6 +13,8 @@
 #   • Sets APT lock timeout to 180 seconds to avoid stalled package operations.
 #   • Installs tree-sitter-cli via prebuilt binary; npm used for Neovim Mason tools
 #   • Bootstraps Neovim plugins, LSP tools, and parsers, requiring npm if available
+#   • 11. Ensures ~/.local directory is owned by the invoking user
+#   • 12. Runs APT install/upgrade commands non‑interactively to suppress prompts
 # ==============================================================================
 # 🛡️ SERVER BOOTSTRAP PROTOCOL
 # Run this after cloning the repo to ~/scripts on a fresh OS.
