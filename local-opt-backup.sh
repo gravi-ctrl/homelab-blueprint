@@ -262,7 +262,7 @@ fi
 : > "$RUNNING_STACKS_FILE"
 for stack_dir in "$STACKS_DIR"/*/; do
     if [ -f "$stack_dir/compose.yml" ]; then
-        if docker compose -f "$stack_dir/compose.yml" ps -q --status running 2>/dev/null | grep -q .; then
+        if [ -n "$(docker compose -f "$stack_dir/compose.yml" ps -q --status running 2>/dev/null)" ]; then
             echo "$stack_dir" >> "$RUNNING_STACKS_FILE"
         fi
     fi
@@ -460,7 +460,8 @@ if [[ ( $TAR_EXIT_CODE -eq 0 || $TAR_EXIT_CODE -eq 1 ) && $AGE_EXIT_CODE -eq 0 ]
 				REMOTE_NAME="${OFFSITE_BACKUP_TARGET%%:*}" # Extracts "b2", "gdrive", "r2", etc.
 
 				# Verify the remote actually exists in rclone.conf before running
-				if rclone listremotes 2>/dev/null | grep -q "^${REMOTE_NAME}:$"; then
+				remotes="$(rclone listremotes 2>/dev/null || true)"
+				if grep -Fxq "${REMOTE_NAME}:" <<<"$remotes"; then
 					echo "  → Uploading verified archive to ${REMOTE_NAME} (${OFFSITE_BACKUP_TARGET})..."
 					if rclone copy "$BACKUP_DIR/$DOCKER_FILENAME" "${OFFSITE_BACKUP_TARGET}/" \
 					    --stats 30s --stats-one-line --stats-log-level NOTICE; then

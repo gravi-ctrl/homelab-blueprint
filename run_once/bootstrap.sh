@@ -161,7 +161,7 @@ elif [[ "$MODE" == "FRESH" ]]; then
     task "Validate ~/.ssh files"
     [ -s "$HOME/.ssh/authorized_keys" ] || { echo -e "\n${RED}❌ ERROR: ~/.ssh/authorized_keys missing or empty!${NC}" >&2; exit 1; }
 
-    find "$HOME/.ssh" -maxdepth 1 -type f ! -name "*.pub" ! -name "known_hosts*" ! -name "authorized_keys" ! -name "config" 2>/dev/null | grep -q . || {
+    [ -n "$(find "$HOME/.ssh" -maxdepth 1 -type f ! -name "*.pub" ! -name "known_hosts*" ! -name "authorized_keys" ! -name "config" -print -quit 2>/dev/null)" ] || {
         echo -e "\n${RED}❌ ERROR: No private keys found in ~/.ssh.${NC}" >&2; exit 1;
     }
     pass "files verified"
@@ -187,7 +187,7 @@ pass
 
 task "Test Git authentication"
 GIT_TEST=$(ssh -T -o BatchMode=yes -o ConnectTimeout=5 "git@${GIT_HOST}" 2>&1 || true)
-if echo "$GIT_TEST" | grep -qiE "(successfully authenticated|hi there|welcome)"; then
+if grep -qiE "(successfully authenticated|hi there|welcome)" <<<"$GIT_TEST"; then
     pass "$GIT_HOST"
 else
     echo -e "\n${RED}❌ ERROR: SSH authentication failed for ${GIT_HOST}.${NC}" >&2
