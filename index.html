@@ -252,7 +252,7 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
       <span class="brand-mark">Homelab</span>
       <h1>Automation Dashboard</h1>
     </div>
-    <div class="meta-line">Generated 2026-12-03 00:09 EET</div>
+    <div class="meta-line">Generated 2026-12-05 03:50 EET</div>
   </div>
 
   <div class="stats" id="stats"></div>
@@ -4578,7 +4578,8 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
         "Mirrors user config directories via rsync, keeping tool settings consistent across machines.",
         "Stores Git repo permissions before sync, preventing accidental exposure of sensitive files.",
         "Generates dashboards only when no alarm flags, reducing alert fatigue and maintaining alarm‑once design.",
-        "Publishes snapshots to a dedicated branch, preserving mainline stability while retaining daily state history."
+        "Publishes snapshots to a dedicated branch, preserving mainline stability while retaining daily state history.",
+        "Backs up additional Zsh config files (welcome.zsh, functions.zsh) to snapshot directory."
       ],
       "category": "Core Scripts",
       "cron_ctx": "User",
@@ -4665,14 +4666,14 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
     },
     {
       "capabilities": [
-        "Automatically generates and injects evidence-verified capabilities headers into shell and Python scripts using Groq AI.",
-        "Tracks documentation drift through Git history, proposing only edits, additions, or removals justified by subsequent code changes.",
+        "Automatically generates and injects evidence-verified capabilities headers into scripts using Groq AI.",
+        "Tracks documentation drift through Git history and code fingerprints, proposing only diff-justified edits, additions, or removals.",
         "Rejects unsupported claims using literal code-evidence matching and an independent second-pass AI review.",
         "Protects existing documentation by requiring at least two verified bullets before applying header changes.",
-        "Requires explicit confirmation for updates, with dry-run previews and non-interactive write protection.",
-        "Prevents incomplete documentation from being written when scripts exceed the analysis limit, unless explicitly permitted.",
-        "Skips the model entirely when no code has changed since the header’s commit",
-        "Handles API rate limits with adaptive retry delays and falls back to an available preferred model when discovery fails"
+        "Supports dry-run previews, non-interactive checks, and prompt printing for external or manual workflows.",
+        "Flags oversized diffs and truncated code instead of guessing or writing incomplete documentation.",
+        "Skips model calls when code is unchanged or only comments and blank lines shift.",
+        "Backs off on rate limits with a maximum wait cap and falls back to preferred models."
       ],
       "category": "Core Scripts",
       "cron_ctx": "",
@@ -4785,7 +4786,8 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
         "Provides read‑only probe and verify modes for quick health‑check validation without affecting running services.",
         "Skips deployment when a weekly backup holds an exclusive lock, avoiding interference with backup operations.",
         "Skips deployment when a manual hold file exists, allowing operators to pause GitOps cycles.",
-        "Provides a configurable grace period before deploying, which can be bypassed with --now"
+        "Provides a configurable grace period before deploying, which can be bypassed with --now",
+        "Retries git fetch up to three times with 15‑second delays, aborting on persistent failure."
       ],
       "category": "Core Scripts",
       "cron_ctx": "User",
@@ -4838,12 +4840,12 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
     },
     {
       "capabilities": [
-        "Generates a self-contained, interactive HTML dashboard consolidating script inventory, cron schedules, and tracked configuration variables.",
+        "Generates a self-contained, interactive HTML dashboard consolidating script inventory (excluding ignored directories), cron schedules, and tracked configuration variables.",
         "Correlates scripts with user and root crontabs, displaying actual schedules, ownership, human-readable descriptions, and execution frequency.",
         "Visualizes cron workloads through weekly heatmaps, monthly calendars, and chronological agendas for today and tomorrow.",
         "Audits configuration-variable references between scripts and `.env.example`, highlighting missing declarations, undocumented usage, and unused variables.",
-        "Detects undocumented scripts and inconsistent configuration references, surfacing actionable warnings in dashboard summaries and searchable inventories.",
-        "Categorizes scripts by operational purpose and exposes documented capabilities, safeguards, execution context, and scheduling details.",
+        "Detects undocumented scripts (excluding ignored directories) and inconsistent configuration references, surfacing actionable warnings in dashboard summaries and searchable inventories.",
+        "Categorizes scripts (excluding ignored directories) by operational purpose and exposes documented capabilities, safeguards, execution context, and scheduling details.",
         "Provides interactive search, directory filters, ownership filters, warning filters, and targeted views for frequent jobs and container tasks."
       ],
       "category": "Core Scripts",
@@ -4905,7 +4907,8 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
         "Alerts via Telegram when offsite sync is skipped or fails, preserving the local backup.",
         "Sends a Telegram warning if containers stay unhealthy after backup completes.",
         "Ensures the running‑stacks directory is owned by the script user so recovery can delete it",
-        "Verifies decrypted archive includes every configured backup path, aborting on missing items"
+        "Verifies decrypted archive includes every configured backup path, aborting on missing items",
+        "Continues backup even if rclone listremotes fails, preventing premature abort"
       ],
       "category": "Core Scripts",
       "cron_ctx": "Root",
@@ -5142,7 +5145,9 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
         "Prevents root execution to ensure safe, non-privileged bootstrap workflow.",
         "Sets APT lock timeout to 180 seconds to avoid stalled package operations.",
         "Installs tree-sitter-cli via prebuilt binary; npm used for Neovim Mason tools",
-        "Bootstraps Neovim plugins, LSP tools, and parsers, requiring npm if available"
+        "Bootstraps Neovim plugins, LSP tools, and parsers, requiring npm if available",
+        "11. Ensures ~/.local directory is owned by the invoking user",
+        "12. Runs APT install/upgrade commands non‑interactively to suppress prompts"
       ],
       "category": "Run Once",
       "cron_ctx": "",
