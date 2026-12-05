@@ -8,6 +8,7 @@
 #   • Stores Git repo permissions before sync, preventing accidental exposure of sensitive files.
 #   • Generates dashboards only when no alarm flags, reducing alert fatigue and maintaining alarm‑once design.
 #   • Publishes snapshots to a dedicated branch, preserving mainline stability while retaining daily state history.
+#   • Backs up additional Zsh config files (welcome.zsh, functions.zsh) to snapshot directory.
 # ==============================================================================
 # SCRIPT BACKUP WRAPPER
 # ==============================================================================
