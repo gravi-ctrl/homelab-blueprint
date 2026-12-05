@@ -3,35 +3,45 @@
 # @FREQUENCY: On Demand
 # @USES_ENV: GROQ_API_KEY, GROQ_MODEL
 # @CAPABILITIES:
-#   • Automatically generates and injects evidence-verified capabilities headers into shell and Python scripts using Groq AI.
-#   • Tracks documentation drift through Git history, proposing only edits, additions, or removals justified by subsequent code changes.
-#   • Rejects unsupported claims using literal code-evidence matching and an independent second-pass AI review.
-#   • Protects existing documentation by requiring at least two verified bullets before applying header changes.
-#   • Requires explicit confirmation for updates, with dry-run previews and non-interactive write protection.
-#   • Prevents incomplete documentation from being written when scripts exceed the analysis limit, unless explicitly permitted.
-#   • Skips the model entirely when no code has changed since the header’s commit
-#   • Handles API rate limits with adaptive retry delays and falls back to an available preferred model when discovery fails
+# • Automatically generates and injects evidence-verified capabilities headers into scripts using Groq AI.
+# • Tracks documentation drift through Git history and code fingerprints, proposing only diff-justified edits, additions, or removals.
+# • Rejects unsupported claims using literal code-evidence matching and an independent second-pass AI review.
+# • Protects existing documentation by requiring at least two verified bullets before applying header changes.
+# • Supports dry-run previews, non-interactive checks, and prompt printing for external or manual workflows.
+# • Flags oversized diffs and truncated code instead of guessing or writing incomplete documentation.
+# • Skips model calls when code is unchanged or only comments and blank lines shift.
+# • Backs off on rate limits with a maximum wait cap and falls back to preferred models.
 # ==============================================================================
 # USAGE
-#   ./doc-injector.py [flags] [script ...]    (no script = scan the whole scripts folder)
+#   doc-injector.py [flags] [script|dir ...]    (no path = scan the whole scripts folder)
 #
-#   Script WITH a capabilities header  -> update mode: diffs the script against the commit that
-#       last touched its header and asks the model only what that diff made wrong or missing.
-#       No code changes = no model call. The proposed change is shown and needs a y/N confirmation.
-#   Script WITHOUT a header            -> first-draft mode: the model reads it and writes one.
+# Modes (picked per script)
+#   has a @CAPABILITIES header   update: diffs the script against the commit that last touched the header and
+#                                asks the model only what that diff made wrong. No code change = no model call.
+#   no header                    first draft: the model reads the script and writes one.
 #
+# Flags
+#   -h, --help         show this help
+#   --auto             unattended (cron): no prompts. Only edits scripts that are clean in git and commits just
+#                      the header. Skips dirty files, reports missing headers (never drafts). Exit 1 only when
+#                      a human is needed. Can't be combined with --force.
+#   --check            no model, no API key: list stale/missing/unverified headers. Exit 1 if stale or missing.
+#   --strict           with --check: also exit 1 for unverified or unreadable headers
 #   --dry-run          show proposed changes, write nothing
 #   --yes              apply update-mode changes without asking
-#   --force            regenerate the whole header from scratch (skips update mode)
-#   --partial          allow writing a first draft when the model only saw part of a big script
-#   --no-review        skip the second-pass reviewer (saves one model call per script)
-#   --print-prompt F   print the full, untruncated prompt for script F, to paste into a bigger model
-#   --check            no model, no API key: list scripts whose header is stale/missing/unverified.
-#                      Exit 1 if any are stale or missing (cron-guard / pre-commit friendly)
-#   --strict           with --check: also exit 1 for unverified or unreadable headers
+#   --force            regenerate the whole header from scratch
+#   --partial          allow a first draft when the model only saw part of a big script
+#   --no-review        skip the second-pass reviewer (one model call less per script)
+#   --print-prompt F   print the full prompt for script F, to paste into a bigger model (revises the
+#                      existing header's bullets instead of rewriting them, when there is one)
+#
+# Examples
+#   doc-injector.py --check              what is stale right now?
+#   doc-injector.py backup.sh            interactive update of one script
+#   doc-injector.py --auto               the nightly cron entry
 #
 # State: ~/.cache/doc-injector.json remembers, per script, the commit and code fingerprint at which the
-#   header was last verified. "Still accurate" answers are remembered instead of re-asked every run.
+#   header was last verified, so "still accurate" isn't re-asked every run.
 # ==============================================================================
 
 import atexit
@@ -53,7 +63,7 @@ ENV_PATH = SCRIPT_DIR / ".env"
 
 # Exclusions
 IGNORE_DIRS = {".git", "venv", "node_modules", "_archive"}
-IGNORE_FILES = {Path(__file__).name}
+IGNORE_FILES: set[str] = set()  # doc-injector documents itself too
 
 PREFERRED_MODELS = [
     "openai/gpt-oss-120b",
@@ -68,6 +78,11 @@ UNCOMMITTED = "UNCOMMITTED"
 REASONING_EFFORT = "medium"  # gpt-oss models only: low | medium | high
 TEMPERATURE = 0.2  # 0 can send gpt-oss reasoning into loops that burn the whole token budget
 EXCLUDE_PATTERNS = ["whisper", "guard", "orpheus", "vision"]
+MAX_WAIT_SECONDS = 90  # a rate-limit wait longer than this ends the run instead of sleeping through it
+_quota_exhausted = False  # set by groq_chat when Groq asks for a longer wait than MAX_WAIT_SECONDS
+KNOWN_FLAGS = {"-h", "--help", "--auto", "--check", "--strict", "--dry-run", "--yes", "--force",
+                "--partial", "--no-review", "--print-prompt"}
+PROBLEMS: list[str] = []  # things that need a human; drives the exit code in --auto
 STATE_PATH = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "doc-injector.json"
 
 def load_dotenv(path):
@@ -103,6 +118,21 @@ def discover_best_model(token: str) -> str:
     print(f"⚠ Could not discover models ({reason}); falling back to {PREFERRED_MODELS[0]}", file=sys.stderr)
     return PREFERRED_MODELS[0]
 
+def print_help():
+    """Print the USAGE section of this file's own header, so --help can never drift from the docs."""
+    lines = Path(__file__).read_text(encoding="utf-8").splitlines()
+    try:
+        s = next(i for i, ln in enumerate(lines) if ln.strip() == "# USAGE")
+        e = next(i for i in range(s + 1, len(lines)) if lines[i].startswith("# ====="))
+    except StopIteration:
+        print("Usage: doc-injector.py [flags] [script ...]   (see the comment block at the top of the file)")
+        return
+    desc = next((ln.split(":", 1)[1].strip() for ln in lines[:10] if ln.startswith("# @DESCRIPTION:")), "")
+    if desc:
+        print(desc + "\n")
+    for ln in lines[s:e]:
+        print(ln[2:] if ln.startswith("# ") else ln[1:])
+
 def display_name(p: Path) -> str:
     try:
         return str(p.relative_to(SCRIPT_DIR))
@@ -110,7 +140,11 @@ def display_name(p: Path) -> str:
         return str(p)
 
 def strip_capabilities(content: str) -> str:
-    return re.sub(r'# @CAPABILITIES:.*?(?=\n# [A-Z_]+:|\n# ===|\n[^#]|\Z)', '', content, flags=re.DOTALL)
+    lines = content.splitlines(keepends=True)
+    block = find_block(lines)
+    if block:
+        del lines[block[0]:block[1]]
+    return "".join(lines)
 
 def code_only(content: str) -> str:
     """Drop every full-line comment (keeps the shebang). Comments describe intent,
@@ -164,8 +198,24 @@ def verify_bullets(items, code_squashed: str):
             dropped.append((claim, it.get("evidence", "")))
     return good, dropped
 
+def retry_wait(r) -> float | None:
+    """Seconds Groq wants us to wait: the Retry-After header first, else the 'try again in 7m12.5s' text. None if unknown."""
+    h = r.headers.get("retry-after")
+    if h:
+        try:
+            return float(h)
+        except ValueError:
+            pass
+    m = re.search(r"try again in\s+([0-9hms.]+)", r.text)
+    if not m:
+        return None
+    units = {"h": 3600.0, "m": 60.0, "s": 1.0, "ms": 0.001}
+    parts = re.findall(r"(\d+(?:\.\d+)?)(ms|h|m|s)", m.group(1))
+    return sum(float(v) * units[u] for v, u in parts) if parts else None
+
 def groq_chat(prompt: str, model_id: str, label: str, effort: str | None = None, max_retries: int = 6):
     """One chat call with 429-aware retries. Returns (reply_text, finish_reason); (None, None) on failure."""
+    global _quota_exhausted
     url = "https://api.groq.com/openai/v1/chat/completions"
     payload = {"model": model_id, "messages": [{"role": "user", "content": prompt}], "temperature": TEMPERATURE}
     if "gpt-oss" in model_id:
@@ -177,15 +227,16 @@ def groq_chat(prompt: str, model_id: str, label: str, effort: str | None = None,
             r = requests.post(url, headers=headers, json=payload, timeout=90)
 
             if r.status_code == 429:
-                wait_time = None
-                # Try to parse the exact time from Groq's error message
-                m = re.search(r'try again in (\d+(?:\.\d+)?)s', r.text)
-                if m:
-                    wait_time = float(m.group(1)) + 2.0
-
-                # If parsing fails (e.g., hit RPM limit instead), use exponential backoff: 15s, 30s, 60s...
-                if not wait_time:
-                    wait_time = 15.0 * (2 ** (attempt - 1))
+                wait_time = retry_wait(r)
+                if wait_time is None:
+                    wait_time = 15.0 * (2 ** (attempt - 1))  # no hint from the server: 15s, 30s, 60s...
+                else:
+                    wait_time += 2.0
+                if wait_time > MAX_WAIT_SECONDS:
+                    # Daily/hourly quota, not a per-minute blip: sleeping through it would just hang the run.
+                    _quota_exhausted = True
+                    print(f"    ⛔ Rate limit: Groq asks for a {wait_time / 60:.1f} min wait. Stopping instead of sleeping.", file=sys.stderr)
+                    return None, None
 
                 print(f"    ⏳ Rate limit reached. Waiting {wait_time:.1f}s before retry (attempt {attempt}/{max_retries})...")
                 time.sleep(wait_time)
@@ -241,8 +292,10 @@ def groq_json_list(prompt: str, model_id: str, label: str, none_on_fail: bool = 
               f"starts {raw[:150]!r} ... ends {raw[-100:]!r}", file=sys.stderr)
     return fail
 
-def build_generation_prompt(file_name: str, code: str, limit: int | None, paste: bool = False) -> str:
-    """limit=None sends everything (used by --print-prompt). paste=True asks for ready-to-paste header bullets."""
+def build_generation_prompt(file_name: str, code: str, limit: int | None, paste: bool = False,
+                            existing: list[str] | None = None) -> str:
+    """limit=None sends everything (used by --print-prompt). paste=True asks for ready-to-paste header bullets;
+    with existing bullets it asks for a revision of them instead of a rewrite."""
     truncated = limit is not None and len(code) > limit
     shown = code if limit is None else code[:limit]
     rules = (
@@ -251,7 +304,7 @@ def build_generation_prompt(file_name: str, code: str, limit: int | None, paste:
         "STRICT RULES:\n"
         "1. Describe ONLY behavior the code below actually performs. Never infer from names or intent. If unsure, omit it.\n"
         "2. Inline comments have been removed on purpose. Any comment block at the very top is the author's overview and may be outdated: when it conflicts with the code, trust the code.\n"
-        "3. Scale the number of bullets to the script's complexity (2 for simple scripts, up to 8 for large ones).\n"
+        "3. Scale the number of bullets to the script's complexity: 2 for simple scripts, NEVER more than 8. Every bullet must describe a distinct capability; merge bullets that overlap.\n"
         "4. Focus on WHAT it achieves and WHY it's useful. Do NOT state obvious mechanics ('Uses Python'), and skip argument validation, "
         "usage errors, path setup and bullets that merely list which commands are called (stat, grep, sort); describe outcomes and safeguards, "
         "not steps, unless that IS the script's purpose. Never write bullets about shell options (set -e, pipefail), umask, shebangs or imports.\n"
@@ -270,13 +323,25 @@ def build_generation_prompt(file_name: str, code: str, limit: int | None, paste:
         )
         if truncated:
             rules += "9. The code was truncated. For the part you cannot see you may rely on the top comment block, quoting it as evidence, but never invent anything it does not say.\n"
+    if paste and existing:
+        numbered = "\n".join(f"{i}. {b}" for i, b in enumerate(existing, 1))
+        rules += (
+            "\nEXISTING HEADER: this script already has the bullets below. REVISE them, do not rewrite them. Keep each bullet word for word "
+            "unless the code contradicts it, newer code makes it untrue (for example it says 'always' but a flag now bypasses it), or it overlaps another bullet "
+            "(then fix or merge it). Remove one only if the code no longer does what it says.\n"
+            "Cover every clearly notable capability the bullets miss, such as a new mode, flag or safeguard. Do not skip one because the list is full: "
+            "merge overlapping or minor bullets to make room, keeping the most important behavior of each. Never add a bullet for minor mechanics.\n"
+            "Return the full final list, at most 8 bullets.\n"
+            f"{numbered}\n"
+        )
     return rules + f"\nCODE:\n{shown}"
 
 def query_groq_capabilities(file_name: str, code: str, model_id: str) -> list[dict]:
     return groq_json_list(build_generation_prompt(file_name, code, PROMPT_CHAR_LIMIT), model_id, file_name)
 
-def review_claims(file_name: str, code: str, claims: list[str], model_id: str) -> list[tuple[str, str]]:
-    """Second pass: a strict reviewer re-checks each claim against the code. Returns [(claim, reason)] to reject."""
+def review_claims(file_name: str, code: str, claims: list[str], model_id: str) -> list[tuple[str, str]] | None:
+    """Second pass: a strict reviewer re-checks each claim against the code. Returns [(claim, reason)] to reject,
+    or None when the reviewer itself failed (that must never count as 'nothing rejected')."""
     numbered = "\n".join(f"{i}. {c}" for i, c in enumerate(claims, 1))
     prompt = (
         f"You are a strict code reviewer checking documentation for the script '{file_name}'. Below are the script (comments removed) "
@@ -287,8 +352,11 @@ def review_claims(file_name: str, code: str, claims: list[str], model_id: str) -
         "No markdown backticks.\n\n"
         f"CLAIMS:\n{numbered}\n\nCODE:\n{code[:PROMPT_CHAR_LIMIT]}"
     )
+    verdicts = groq_json_list(prompt, model_id, f"{file_name} (review)", none_on_fail=True)
+    if verdicts is None:
+        return None
     rejected = []
-    for v in groq_json_list(prompt, model_id, f"{file_name} (review)"):
+    for v in verdicts:
         try:
             n = int(v.get("n"))
         except (TypeError, ValueError):
@@ -558,13 +626,29 @@ def run_check(scripts, state: dict, strict: bool) -> int:
         bad += counts["unverified"] + counts["unknown"]
     return 1 if bad else 0
 
-def update_script(p: Path, content: str, block, model_id: str, dry_run: bool, assume_yes: bool, state: dict) -> bool:
+def commit_header(p: Path):
+    """Commit only this file. It was clean before the header edit, so the commit holds nothing but the header.
+    Hooks are deliberately NOT skipped: a pre-commit scanner still gets its say. Returns (ok, error)."""
+    try:
+        r = _git(["commit", "--only", "-m", f"chore(docs): refresh @CAPABILITIES for {p.name}", "--", p.name], p.parent)
+    except Exception as e:
+        return False, type(e).__name__
+    if r.returncode != 0:
+        msg = (r.stderr.strip() or r.stdout.strip()).splitlines()
+        return False, (msg[-1] if msg else "git commit failed")
+    return True, None
+
+def update_script(p: Path, content: str, block, model_id: str, dry_run: bool, assume_yes: bool, state: dict, auto: bool = False) -> bool:
     """Update mode for a script that already has a header. Returns True if the header was written."""
     name = display_name(p)
     print(f"  → Checking for drift: {name}")
     d = check_drift(p, content, block, state)
+    if auto and d["status"] != "ok" and clean_head(p) is None:
+        print("    ⏸ Uncommitted or untracked changes; skipped until the file is committed.")
+        return False
     if d["status"] == "unknown":
         print(f"    ⚠ {d['msg']}", file=sys.stderr)
+        PROBLEMS.append(f"{name}: {d['msg']}")
         return False
     if d["status"] == "unverified":
         print(f"    ? Unverified: {d['msg']}.", file=sys.stderr)
@@ -577,11 +661,16 @@ def update_script(p: Path, content: str, block, model_id: str, dry_run: bool, as
     bullets, base, diff = d["bullets"], d["base"], d["diff"]
     if d["too_big"]:
         print(f"    ⚠ {len(diff)} chars of changes since {base[:8]}: too large for update mode. Edit the header by hand, or use --force.")
+        PROBLEMS.append(f"{name}: {len(diff)} chars of drift, too large for update mode")
         return False
     print(f"    ↻ {d['msg']}; asking the model what the header is missing...")
     ops = query_header_updates(p.name, bullets, diff, model_id)
     if ops is None:
-        print("    ⚠ Model reply unusable; header left as is.", file=sys.stderr)
+        if not _quota_exhausted:
+            print("    ⚠ Model reply unusable; header left as is.", file=sys.stderr)
+            PROBLEMS.append(f"{name}: model reply unusable")
+        else:
+            PROBLEMS.append(f"{name}: not checked (rate limit)")
         return False
     new_bullets, applied, dropped = apply_ops(bullets, ops, diff_code_squashed(diff))
     for op in dropped:
@@ -609,40 +698,37 @@ def update_script(p: Path, content: str, block, model_id: str, dry_run: bool, as
     if inject_capabilities(p, new_bullets):
         print("    ✓ Header updated")
         mark_verified(p, p.read_text(encoding="utf-8", errors="ignore"), state)
+        if auto:
+            committed, err = commit_header(p)
+            if committed:
+                print("    ✓ Committed the header refresh")
+                mark_verified(p, p.read_text(encoding="utf-8", errors="ignore"), state)  # file is clean now: pins the new commit
+            else:
+                print(f"    ⚠ Header written but not committed: {err}", file=sys.stderr)
+                PROBLEMS.append(f"{name}: header written but commit failed ({err})")
         return True
     return False
 
+HEADER_ANCHOR = re.compile(r"# @(?:CRON|USES_ENV|FREQUENCY|DESCRIPTION):")
+
 def build_injected(content: str, bullets: list[str]) -> str | None:
+    """Splice a fresh @CAPABILITIES block into the script. An existing block is replaced exactly as find_block
+    sees it, so neighbouring comments are never touched. A new block goes after the last metadata tag in the
+    first 40 lines, or right after the shebang when the script has no tags."""
     if not bullets:
         return None
     lines = content.splitlines(keepends=True)
-
-    # Restrict header inspection strictly to the first 40 lines of the file
-    header_limit = min(40, len(lines))
-    header_chunk = "".join(lines[:header_limit])
-    body_chunk = "".join(lines[header_limit:])
-
-    formatted_lines = ["# @CAPABILITIES:"]
-    for b in bullets:
-        formatted_lines.append(f"#   • {b}")
-    block_str = "\n".join(formatted_lines) + "\n"
-
-    if "# @CAPABILITIES:" in header_chunk:
-        new_header = re.sub(
-            r'# @CAPABILITIES:.*?(?=\n# @|\n# ===|\n[^#]|\Z)',
-            lambda _m: block_str.strip(),
-            header_chunk,
-            flags=re.DOTALL
-        )
+    new_block = ["# @CAPABILITIES:\n"] + [f"#   • {b}\n" for b in bullets]
+    block = find_block(lines)
+    if block:
+        lines[block[0]:block[1]] = new_block
     else:
-        pattern = r'(# @(?:CRON|USES_ENV|FREQUENCY|DESCRIPTION):.*?\n)'
-        matches = list(re.finditer(pattern, header_chunk))
-        if not matches:
-            return None
-        idx = matches[-1].end()
-        new_header = header_chunk[:idx] + block_str + header_chunk[idx:]
-
-    return new_header + body_chunk
+        tags = [i for i, ln in enumerate(lines[:40]) if HEADER_ANCHOR.match(ln)]
+        at = tags[-1] + 1 if tags else (1 if lines and lines[0].startswith("#!") else 0)
+        if at > 0 and not lines[at - 1].endswith("\n"):
+            lines[at - 1] += "\n"
+        lines[at:at] = new_block
+    return "".join(lines)
 
 def inject_capabilities(path: Path, bullets: list[str], dry_run: bool = False) -> bool:
     old = path.read_text(encoding="utf-8")
@@ -657,11 +743,23 @@ def inject_capabilities(path: Path, bullets: list[str], dry_run: bool = False) -
     return True
 
 def main():
+    if "-h" in sys.argv[1:] or "--help" in sys.argv[1:]:
+        print_help()
+        sys.exit(0)
+    unknown = [a for a in sys.argv[1:] if a.startswith("-") and a not in KNOWN_FLAGS]
+    if unknown:
+        print(f"Unknown option(s): {' '.join(unknown)}. Try --help.", file=sys.stderr)
+        sys.exit(2)
+
     force = "--force" in sys.argv
     dry_run = "--dry-run" in sys.argv
     review = "--no-review" not in sys.argv
     allow_partial = "--partial" in sys.argv
-    assume_yes = "--yes" in sys.argv
+    auto = "--auto" in sys.argv
+    assume_yes = "--yes" in sys.argv or auto
+    if auto and force:
+        print("--auto and --force can't be combined: --force rewrites whole headers and needs a human to read the result.", file=sys.stderr)
+        sys.exit(2)
 
     if "--print-prompt" in sys.argv:
         paths = [a for a in sys.argv[1:] if not a.startswith("--")]
@@ -673,7 +771,9 @@ def main():
         body = strip_capabilities(text)
         lead = leading_comment_block(body)
         code = code_only("\n".join(body.splitlines()[len(lead.splitlines()):]))
-        prompt = build_generation_prompt(target.name, f"{lead}\n{code}" if lead else code, None, paste=True)
+        blk = find_block(text.splitlines())
+        existing = parse_bullets(text.splitlines(), *blk) if blk else None
+        prompt = build_generation_prompt(target.name, f"{lead}\n{code}" if lead else code, None, paste=True, existing=existing)
         print(prompt)
         print(f"# prompt: {len(prompt)} chars (~{len(prompt) // 4} tokens), nothing truncated", file=sys.stderr)
         sys.exit(0)
@@ -702,7 +802,7 @@ def main():
 
     if not GROQ_KEY:
         print("⏭️  GROQ_API_KEY missing in .env. Skipping capability generation.")
-        sys.exit(0)
+        sys.exit(1 if auto else 0)
 
     active_model = discover_best_model(GROQ_KEY)
     print(f"🤖 Connected to Groq using live model: {active_model}")
@@ -711,6 +811,9 @@ def main():
     print(f"🔍 Checking capabilities for {len(scripts_to_scan)} script(s)...")
 
     for p in sorted(scripts_to_scan):
+        if _quota_exhausted:
+            print("⏹ Stopped early: Groq rate/quota limit. The remaining scripts are picked up on the next run.")
+            break
         try: content = p.read_text(encoding="utf-8", errors="ignore")
         except Exception: continue
 
@@ -720,8 +823,13 @@ def main():
         block = find_block(content.splitlines())
         has_block = block is not None
 
+        if auto and not has_block:
+            print(f"  ✗ {display_name(p)}: no @CAPABILITIES header (auto mode only maintains existing ones; draft it by hand)")
+            PROBLEMS.append(f"{display_name(p)}: missing @CAPABILITIES header")
+            continue
+
         if has_block and not force:
-            if update_script(p, content, block, active_model, dry_run, assume_yes, state):
+            if update_script(p, content, block, active_model, dry_run, assume_yes, state, auto):
                 updated_count += 1
             continue
 
@@ -737,6 +845,8 @@ def main():
             pct = PROMPT_CHAR_LIMIT * 100 // len(prompt_src)
             print(f"    ⚠ Large script: the model sees about {pct}% of it. Review is skipped, and nothing is written without --partial.")
         items = query_groq_capabilities(p.name, prompt_src, active_model)
+        if _quota_exhausted:
+            continue  # the loop top prints the stop message
         # Evidence must come from real code. With a partial view the model can only know the unseen part
         # from the top comment block, so that block counts as evidence too.
         evidence_src = _squash(f"{lead}\n{code}" if partial else code)
@@ -748,6 +858,9 @@ def main():
             print(f"    ⚠ Low confidence: {len(dropped)} dropped vs {len(bullets)} kept; review the diff carefully", file=sys.stderr)
         if review and bullets and not partial:
             rejected = review_claims(p.name, code, bullets, active_model)
+            if rejected is None:
+                print("    ⚠ Review pass failed; header left as is (re-run, or use --no-review).", file=sys.stderr)
+                continue
             for claim, reason in rejected:
                 print(f"    ✗ Rejected by review: {claim}")
                 print(f"        reason: {reason}")
@@ -768,8 +881,15 @@ def main():
             print(f"    ✓ Injected @CAPABILITIES ({len(bullets)} verified items)")
             mark_verified(p, p.read_text(encoding="utf-8", errors="ignore"), state)
             time.sleep(2)
+        else:
+            print(f"    ⚠ Could not place the header in {name}.", file=sys.stderr)
 
     save_state(state)
+    if auto and PROBLEMS:
+        print(f"⚠ Done ({updated_count} updated), but {len(PROBLEMS)} item(s) need a human:")
+        for msg in PROBLEMS:
+            print(f"   - {msg}")
+        sys.exit(1)
     print(f"✅ Capabilities check complete. ({updated_count} file(s) updated)")
 
 if __name__ == "__main__":

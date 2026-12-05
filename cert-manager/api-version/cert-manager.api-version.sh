@@ -912,14 +912,14 @@ cmd_status() {
     # Cross-reference with services.list
     echo ""
     ensure_services_file
-    local missing=0
+    local missing=0 existing_sans
+    existing_sans=$(openssl x509 -in "$cert_path" -noout -ext subjectAltName 2>/dev/null || true)
     while IFS= read -r line; do
         local svc
         svc=$(line_subdomain "$line")
-        if ! openssl x509 -in "$cert_path" -noout -ext subjectAltName 2>/dev/null \
-             | grep -q "DNS:${svc}.${DOMAIN}"; then
+        if ! grep -qF "DNS:${svc}.${DOMAIN}" <<<"$existing_sans"; then
             warn "Service '${svc}.${DOMAIN}' is in services.list but NOT on the certificate"
-            ((missing++))
+            missing=$((missing + 1))   # ((missing++)) returns 1 when missing is 0, which set -e treats as a failure
         fi
     done < <(get_services)
 
@@ -937,7 +937,9 @@ cmd_setup_cron() {
     local cron_comment="# cert-manager: regenerate & upload SSL certs to NPM (1st of every month at 03:00)"
     local cron_line="0 3 1 * * ${script_path} regen >> /var/log/cert-manager.log 2>&1"
 
-    if crontab -l 2>/dev/null | grep -qF "cert-manager.sh regen"; then
+    local cron_now
+    cron_now=$(crontab -l 2>/dev/null || true)
+    if grep -qF "cert-manager.sh regen" <<<"$cron_now"; then
         warn "Cron job already exists:"
         crontab -l | grep "cert-manager"
         return
