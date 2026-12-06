@@ -252,7 +252,7 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
       <span class="brand-mark">Homelab</span>
       <h1>Automation Dashboard</h1>
     </div>
-    <div class="meta-line">Generated 2026-12-05 03:50 EET</div>
+    <div class="meta-line">Generated 2026-12-06 04:22 EET</div>
   </div>
 
   <div class="stats" id="stats"></div>
@@ -4060,21 +4060,6 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
       "tier_order": 4
     },
     {
-      "command": "cron-guard --mode fail \"Backup Recovery\" \"/opt/rabbit-hole/local-opt-backup-recover.sh\"",
-      "day_conditional": null,
-      "env": [],
-      "full_comment": "Bring the stacks back after a power-loss or a crash mid-backup",
-      "has_wrapper": true,
-      "heat_slots": [],
-      "human_desc": "On boot",
-      "is_root": false,
-      "label": "Backup Recovery",
-      "owner": "👤 User Cron (alice)",
-      "raw_schedule": "@reboot",
-      "tier": "🔁 On Reboot",
-      "tier_order": 6
-    },
-    {
       "command": "cron-guard --mode all \"Docker Stacks Backup\" \"/opt/rabbit-hole/local-opt-backup.sh\"",
       "day_conditional": null,
       "env": [],
@@ -4113,6 +4098,21 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
       "raw_schedule": "0 9 * * 1",
       "tier": "📅 Weekly",
       "tier_order": 3
+    },
+    {
+      "command": "cron-guard --mode fail \"Backup Recovery\" \"/opt/rabbit-hole/local-opt-backup-recover.sh\"",
+      "day_conditional": null,
+      "env": [],
+      "full_comment": "Bring the stacks back after a power-loss or a crash mid-backup",
+      "has_wrapper": true,
+      "heat_slots": [],
+      "human_desc": "On boot",
+      "is_root": true,
+      "label": "Backup Recovery",
+      "owner": "⚡ Root Cron",
+      "raw_schedule": "@reboot",
+      "tier": "🔁 On Reboot",
+      "tier_order": 6
     },
     {
       "command": "cron-guard --mode fail --timeout 300 --repeat-after 12h --recovery \"Oracle Digest\" \"/opt/rabbit-hole/oracle.py digest --ignore migrate\"",
@@ -4871,18 +4871,19 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
         "Logs each stack being restored, providing visibility into recovery progress",
         "Captures and reports individual stack launch failures while continuing other recoveries",
         "Deletes the snapshot file after processing to avoid repeated recovery attempts",
-        "Returns a non‑zero exit code if any stack failed, enabling downstream error handling"
+        "Returns a non‑zero exit code if any stack failed, enabling downstream error handling",
+        "If Docker is down and running as root, unmask and start Docker services before waiting"
       ],
       "category": "Core Scripts",
-      "cron_ctx": "User",
+      "cron_ctx": "Root",
       "cron_entries": [
         {
           "desc": "On boot",
-          "owner": "User",
+          "owner": "Root",
           "schedule": "@reboot"
         }
       ],
-      "desc": "After a crash or power loss mid-backup (initiated by `local-opt-backup.sh`), brings the stacks back up from the snapshot the backup left behind.",
+      "desc": "Brings Docker and the stacks back after an interrupted `local-opt-backup.sh`. Runs at @reboot (crash or power loss mid-backup) and from the transient `docker-backup-rescue` timer (backup hung or hard-killed).",
       "dir_path": "Core Scripts",
       "env": [],
       "freq": "On boot",
