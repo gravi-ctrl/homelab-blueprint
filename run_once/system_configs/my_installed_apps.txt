@@ -86,6 +86,8 @@ sudo-rs
 systemd
 systemd-resolved
 systemd-sysv
+tailscale
+tailscale-archive-keyring
 terraform
 ubuntu-drivers-common
 ubuntu-minimal
