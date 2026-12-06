@@ -1,5 +1,5 @@
 #!/bin/bash
-# @DESCRIPTION: Phase 2 System Provisioning: Full server bootstrap for disaster recovery — restores packages, Docker, directories, dotfiles, DNS, firewall and crontabs on a fresh OS.
+# @DESCRIPTION: Phase 2 System Provisioning: Full server bootstrap for disaster recovery — restores packages, Tailscale, Docker, directories, dotfiles, DNS, firewall and crontabs on a fresh OS.
 # @FREQUENCY: Run Once (Disaster Recovery)
 # @USES_ENV: DATA_DIR, NEXTCLOUD_DATA_DIR, TIMEZONE, SERVER_IP, TS_AUTHKEY
 # @CAPABILITIES:
@@ -15,6 +15,7 @@
 #   • Bootstraps Neovim plugins, LSP tools, and parsers, requiring npm if available
 #   • 11. Ensures ~/.local directory is owned by the invoking user
 #   • 12. Runs APT install/upgrade commands non‑interactively to suppress prompts
+#   • Installs Tailscale, enables IP forwarding, and joins tailnet using TS_AUTHKEY
 # ==============================================================================
 # 🛡️ SERVER BOOTSTRAP PROTOCOL
 # Run this after cloning the repo to ~/scripts on a fresh OS.
