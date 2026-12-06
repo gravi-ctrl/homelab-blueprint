@@ -53,6 +53,7 @@ Two weaknesses made a short outage long:
   - **Checks health properly:** only looks at the stacks it restarted, catches containers that flap, and sends a Telegram alert.
   - **Recovers after a crash, power loss, hang or hard kill.** A companion script, `local-opt-backup-recover.sh`, brings back the stacks recorded in the snapshot, and starts Docker first if it is still down. It runs in two ways. From root's crontab at `@reboot` (wrapped in `cron-guard`), after a crash or power loss, where the runtime mask disappears with the reboot. And from a transient systemd timer (`docker-backup-rescue`, 120 minutes) that the backup arms before it stops anything and disarms once everything is back up, a dead man's switch for a backup that hangs or is SIGKILLed, where traps can't run. Recovery matters because the backup takes stacks down with `docker compose down`, which removes their containers, so they would not restart by themselves.
 - An intermediate version used an `at` job as a dead man's switch (restart Docker after 60 minutes). The systemd detachment and cleanup design replaced it, and the rescue timer above is its systemd-based successor.
+- Moved Tailscale out of Docker. It now runs on the host, with the node state copied over so it kept its IP, name and subnet route, so SSH and LAN access no longer depend on Docker at all. IP forwarding is set through sysctl.d so subnet routing doesn't depend on Docker either.
 - Remaining limitation: the rescue timer restores Docker and the stacks but does not stop a hung backup, so if a stuck process wakes up much later it could take Docker down again. Rare, and not handled.
 - Verification: I tested the final design: started it from SSH and dropped the session, and killed it with `kill -9` mid-backup to watch the rescue timer bring Docker back].
 
@@ -78,7 +79,7 @@ Two weaknesses made a short outage long:
 - [x] PRs and shellcheck before changes reach the server
 - [ ] Reproduce the Feb failure in a VM to learn why the trap did not fire
 - [x] Rescue timer so a hung or hard-killed backup still gets Docker and the stacks back, plus a longer `TimeoutStopSec` on the manual unit so a manual stop can't be SIGKILLed mid-cleanup
-- [ ] Tailscale on the host (or a second independent access path), so remote access does not depend on Docker
+- [x] Tailscale on the host (or a second independent access path), so remote access does not depend on Docker
 - [ ] SMART monitoring and alerts on the data disk
 - [x] Periodic restore test of the archive
 - [ ] Move the server's data and Docker volumes to an SSD

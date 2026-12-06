@@ -316,6 +316,7 @@ BACKUP_PATHS=(
     "$USER_HOME/.ssh"
     "$USER_HOME/.local/share/mkcert"
     "etc/ssh"
+    "var/lib/tailscale"
     "tmp/backup-uid.txt"
 )
 
