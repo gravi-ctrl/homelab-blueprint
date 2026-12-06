@@ -39,10 +39,6 @@ check_nextcloud() {
     docker exec "$1" test -f /var/www/html/lib/versioncheck.php 2>/dev/null
 }
 
-check_tailscale() {
-    docker exec "$1" tailscale status --json >/dev/null 2>&1
-}
-
 check_pihole() {
     local h
     h=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$1" 2>/dev/null)
@@ -76,32 +72,6 @@ If missing, manually re-add:
 - Restrict to: User
 - External storage: Local
 - Storage configuration: /mnt/external_files"
-}
-
-# 🔹 TASK: TAILSCALE
-task_tailscale() {
-
-    local ts_state
-    ts_state=$(docker exec "$container" tailscale status --json | jq -r .BackendState 2>/dev/null)
-
-    if [ "$ts_state" = "Running" ]; then
-        send_telegram "🔧 setup.sh's Post-Restore Watcher: Tailscale
-━━━━━━━━━━━━━━━
-✅ Tailscale connected and running"
-    else
-        send_telegram "🔧 setup.sh's Post-Restore Watcher: Tailscale
-━━━━━━━━━━━━━━━
-🚨 Tailscale is NOT running — state: ${ts_state}
-
-⚠️ If state is NeedsLogin, regenerate the auth key:
-1. Go to https://login.tailscale.com/admin/settings/keys
-2. Click 'Generate auth key'
-3. Tick: Reusable + Tags → select a tag
-4. Update TS_AUTHKEY in /opt/stacks/tailscale/.env
-5. ... > Edit route settings... > Tick the `192.168.1.0/24`
-6. Copy the machine's IP (e.g. 100.x.x.x) and update it in DNS > Nameservers
-⚠️ If state is NeedsMachineAuth, regenerating the key won't help — approve the device in the admin console instead."
-    fi
 }
 
 # 🔹 TASK: NGINX PROXY MANAGER (NPM)
