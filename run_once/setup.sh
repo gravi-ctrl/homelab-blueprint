@@ -1,7 +1,7 @@
 #!/bin/bash
 # @DESCRIPTION: Phase 2 System Provisioning: Full server bootstrap for disaster recovery — restores packages, Docker, directories, dotfiles, DNS, firewall and crontabs on a fresh OS.
 # @FREQUENCY: Run Once (Disaster Recovery)
-# @USES_ENV: DATA_DIR, NEXTCLOUD_DATA_DIR, TIMEZONE, SERVER_IP
+# @USES_ENV: DATA_DIR, NEXTCLOUD_DATA_DIR, TIMEZONE, SERVER_IP, TS_AUTHKEY
 # @CAPABILITIES:
 #   • Aborts immediately on errors to prevent partial, inconsistent system states.
 #   • Secures credentials by enforcing strict 600 permissions on environment files.
@@ -517,6 +517,35 @@ if [ -d "$SSHD_SNAPSHOT" ] && compgen -G "$SSHD_SNAPSHOT/*.conf" >/dev/null; the
     fi
 else
     skip "no custom configs found"
+fi
+
+task "Install Tailscale (host)"
+if ! command -v tailscale &>/dev/null; then
+    quietly bash -o pipefail -c "curl -fsSL https://tailscale.com/install.sh | sh"
+    pass "installed"
+else
+    pass "already installed"
+fi
+
+task "Tailscale host config (forwarding)"
+sudo tee /etc/sysctl.d/99-tailscale.conf >/dev/null <<'EOF'
+net.ipv4.ip_forward = 1
+net.ipv6.conf.all.forwarding = 1
+EOF
+quietly sudo sysctl --system
+quietly sudo systemctl enable tailscaled
+quietly sudo systemctl restart tailscaled
+pass
+
+task "Join tailnet (Wonderland)"
+if sudo tailscale status &>/dev/null; then
+    pass "already connected"
+elif [ -n "${TS_AUTHKEY:-}" ]; then
+    quietly sudo tailscale up --auth-key="$TS_AUTHKEY" --hostname=Wonderland \
+        --advertise-tags=tag:server --advertise-routes=192.168.1.0/24 --accept-dns=false
+    pass "joined"
+else
+    skip "TS_AUTHKEY not set in .env, run tailscale up manually"
 fi
 
 task "Restore user crontab"
