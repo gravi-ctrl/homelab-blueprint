@@ -19,3 +19,6 @@ BASH_ENV=/opt/rabbit-hole/.env
 
 # ctrl_s_master Project
 0 2 8-14,22-28 * * [ "$(date +\%u)" = 5 ] && cron-guard --mode mute "ctrl_s_master" "$CTRL_DIR/run.sh"
+
+# Bring the stacks back after a power-loss or a crash mid-backup
+@reboot cron-guard --mode fail "Backup Recovery" "/opt/rabbit-hole/local-opt-backup-recover.sh"
