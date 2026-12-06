@@ -9,6 +9,7 @@
 #   • Captures and reports individual stack launch failures while continuing other recoveries
 #   • Deletes the snapshot file after processing to avoid repeated recovery attempts
 #   • Returns a non‑zero exit code if any stack failed, enabling downstream error handling
+#   • If Docker is down and running as root, unmask and start Docker services before waiting
 
 set -euo pipefail
 SNAPSHOT="/var/lib/local-opt-backup/running-stacks.list"
