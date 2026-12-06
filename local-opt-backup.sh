@@ -1,5 +1,5 @@
 #!/bin/bash
-# @DESCRIPTION: Backs up Docker stacks, `~/scripts`, `~/ctrl_s_master`, `~/.ssh`, /etc/ssh and $HOME/.local/share/mkcert to an age-encrypted tar.zst archive
+# @DESCRIPTION: Backs up Docker stacks, `~/scripts`, `~/ctrl_s_master`, `~/.ssh`, /etc/ssh, var/lib/tailscale, and $HOME/.local/share/mkcert to an age-encrypted tar.zst archive
 # @USES_ENV: BACKUP_DIR, STACKS_DIR, AGE_KEYFILE, KUMA_HC_URL, CTRL_DIR, OFFSITE_BACKUP_TARGET, OFFSITE_KEEP_DAYS, OFFSITE_MIN_COPIES, TELEGRAM_DANTE_BOT_TOKEN, TELEGRAM_CHAT_ID
 # @CAPABILITIES:
 #   • Creates a single, age‑encrypted archive of Docker stacks, user scripts, SSH keys, and system configs for secure off‑site storage.
