@@ -47,7 +47,7 @@ if [ -t 0 ]; then
         # Clean up any previous failed run
         systemctl reset-failed "$UNIT_NAME" 2>/dev/null || true
 
-        systemd-run --unit="$UNIT_NAME" \
+        systemd-run --unit="$UNIT_NAME" -p TimeoutStopSec=15min \
                     --setenv=BACKUP_MANUAL=1 \
                     --quiet \
                     --collect \
@@ -178,6 +178,8 @@ cleanup() {
     #    so the recovery script (`local-opt-backup-recover.sh`) still has something to work from.
     rm -f "$LOCKFILE" /tmp/backup-uid.txt
     if docker info &>/dev/null; then rm -f "$RUNNING_STACKS_FILE"; fi
+
+    systemctl stop docker-backup-rescue.timer 2>/dev/null || true
 }
 
 # Trap signals: EXIT (Success/Fail), INT (Ctrl+C), TERM (Kill), HUP (Disconnect)
@@ -273,6 +275,11 @@ echo "Captured $(wc -l < "$RUNNING_STACKS_FILE") running stack(s)."
 # Write backup UID/GID metadata
 echo "$(id -u "$SCRIPT_OWNER"):$(id -g "$SCRIPT_OWNER")" > /tmp/backup-uid.txt
 
+# Arm the rescue timer BEFORE anything is stopped
+systemctl stop docker-backup-rescue.timer docker-backup-rescue.service 2>/dev/null || true
+systemd-run --quiet --collect --unit=docker-backup-rescue --on-active=120m \
+    /opt/rabbit-hole/local-opt-backup-recover.sh
+
 RESTORE_PENDING=1
 echo "Stopping stacks gracefully..."
 if [ -f "$RUNNING_STACKS_FILE" ]; then
@@ -289,6 +296,7 @@ if [ -f "$RUNNING_STACKS_FILE" ]; then
         fi
     done < "$RUNNING_STACKS_FILE"
 fi
+
 
 echo "Stopping and masking Docker..."
 systemctl mask --runtime docker.socket
@@ -414,6 +422,7 @@ fi
 echo "Starting previously-running stacks..."
 start_stacks
 RESTORE_PENDING=0
+systemctl stop docker-backup-rescue.timer 2>/dev/null || true
 
 # Validation
 if [[ ( $TAR_EXIT_CODE -eq 0 || $TAR_EXIT_CODE -eq 1 ) && $AGE_EXIT_CODE -eq 0 ]]; then

@@ -1,5 +1,5 @@
 #!/bin/bash
-# @DESCRIPTION: After a crash or power loss mid-backup (initiated by `local-opt-backup.sh`), brings the stacks back up from the snapshot the backup left behind.
+# @DESCRIPTION: Brings Docker and the stacks back after an interrupted `local-opt-backup.sh`. Runs at @reboot (crash or power loss mid-backup) and from the transient `docker-backup-rescue` timer (backup hung or hard-killed).
 # @CAPABILITIES:
 #   • Detects pending recovery by checking for a snapshot file and exits cleanly if absent
 #   • Waits up to five minutes for Docker daemon to become responsive before proceeding
@@ -13,10 +13,18 @@
 set -euo pipefail
 SNAPSHOT="/var/lib/local-opt-backup/running-stacks.list"
 [ -f "$SNAPSHOT" ] || exit 0    # clean state: nothing to recover
-
+ 
+# The backup may have died before it could unmask and start Docker (rescue timer case).
+# Only root can do that; run as a normal user it just waits for Docker like before.
+if ! docker info &>/dev/null && [ "$EUID" -eq 0 ]; then
+    echo "Docker is down, restoring it..."
+    systemctl unmask --runtime docker.socket 2>/dev/null || true
+    systemctl start containerd docker.socket docker.service || true
+fi
+ 
 for _ in $(seq 1 60); do docker info &>/dev/null && break; sleep 5; done
 docker info &>/dev/null || { echo "Docker not up after 5 min" >&2; exit 1; }
-
+ 
 rc=0
 while IFS= read -r dir; do
     [ -f "$dir/compose.yml" ] || continue
