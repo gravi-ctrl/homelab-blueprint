@@ -1,0 +1,5 @@
+# commit:file:rule:line or get the 'Fingerprint'
+bca2b84119ad79e9e7f6bdefd22dc505a4f506f4:oracle.py:private-key:180
+d28d43a645765703ce6e0e7369340ff1b4ac9bff:oracle.py:private-key:180
+83ac36bf8e0be203feb00a214b5ae415b4ddc830:local-opt-backup.sh:generic-api-key:35
+808ebdbc3e17b05b43c0a6a72e5bfb0da869eef9:run_once/restore-ssh.sh:private-key:7
