@@ -252,7 +252,7 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
       <span class="brand-mark">Homelab</span>
       <h1>Automation Dashboard</h1>
     </div>
-    <div class="meta-line">Generated 2026-12-07 00:08 EET</div>
+    <div class="meta-line">Generated 2026-12-07 23:14 EET</div>
   </div>
 
   <div class="stats" id="stats"></div>
@@ -3820,6 +3820,50 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
       "tier_order": 2
     },
     {
+      "command": "cron-guard --mode fail \"Gitleaks scan\" /opt/rabbit-hole/gitleaks-scan.sh",
+      "day_conditional": null,
+      "env": [],
+      "full_comment": "Scan commited history for any secrets",
+      "has_wrapper": true,
+      "heat_slots": [
+        [
+          0,
+          18
+        ],
+        [
+          1,
+          18
+        ],
+        [
+          2,
+          18
+        ],
+        [
+          3,
+          18
+        ],
+        [
+          4,
+          18
+        ],
+        [
+          5,
+          18
+        ],
+        [
+          6,
+          18
+        ]
+      ],
+      "human_desc": "At 18:00",
+      "is_root": false,
+      "label": "Gitleaks scan",
+      "owner": "👤 User Cron (alice)",
+      "raw_schedule": "0 18 * * *",
+      "tier": "🌙 Daily",
+      "tier_order": 2
+    },
+    {
       "command": "cron-guard --mode fail \"Nextcloud CalCard Backup\" \"/opt/stacks/nextcloud/scripts/calcard-backup.sh\"",
       "day_conditional": null,
       "env": [],
@@ -4474,6 +4518,16 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
     },
     {
       "env_used": [
+        "gitleaks-scan.sh"
+      ],
+      "mismatch": false,
+      "name": "REPOS",
+      "script_used": [
+        "gitleaks-scan.sh"
+      ]
+    },
+    {
+      "env_used": [
         "crontab"
       ],
       "mismatch": false,
@@ -4783,6 +4837,37 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
       "name": "git-perms.sh",
       "path": "git-perms.sh",
       "semantic_cat": "🧹 Maintenance",
+      "warnings": []
+    },
+    {
+      "capabilities": [
+        "Loads configuration from /opt/rabbit-hole/.env and aborts if the file is missing.",
+        "Splits a comma‑separated list of repository locations into separate entries for processing.",
+        "Trims surrounding whitespace from each repository path before scanning.",
+        "Runs gitleaks detection on each repository with redaction, no banner, and verbose output.",
+        "Marks any repository that fails the gitleaks scan, setting a failure flag.",
+        "Exits with a non‑zero status if any repository scan reported leaks, otherwise exits zero."
+      ],
+      "category": "Core Scripts",
+      "cron_ctx": "User",
+      "cron_entries": [
+        {
+          "desc": "At 18:00",
+          "owner": "User",
+          "schedule": "0 18 * * *"
+        }
+      ],
+      "desc": "Scan committed history of each repo, fail if any leak.",
+      "dir_path": "Core Scripts",
+      "env": [
+        "REPOS"
+      ],
+      "freq": "At 18:00",
+      "freq_source": "cron",
+      "header_freq": "",
+      "name": "gitleaks-scan.sh",
+      "path": "gitleaks-scan.sh",
+      "semantic_cat": "💾 Backups & Sync",
       "warnings": []
     },
     {
