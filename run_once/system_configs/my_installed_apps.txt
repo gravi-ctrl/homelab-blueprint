@@ -38,6 +38,7 @@ fd-find
 findutils
 fzf
 git
+gitleaks
 gnupg
 grep
 grub-pc

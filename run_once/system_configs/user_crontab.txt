@@ -38,6 +38,9 @@ BASH_ENV=/opt/rabbit-hole/.env
 # Snapshot system state and build UI dashboards
 0 5 * * * cron-guard --mode fail "Scripts & System Configs Backup" "/opt/rabbit-hole/backup-scripts-git.sh"
 
+# Scan commited history for any secrets
+0 18 * * * cron-guard --mode fail "Gitleaks scan" /opt/rabbit-hole/gitleaks-scan.sh
+
 # Runs a Borgmatic backup
 0 2 * * 0 cron-guard --mode all "Borg Backup" "borgmatic"
 
