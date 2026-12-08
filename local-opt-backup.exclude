@@ -1,0 +1,116 @@
+# ─────────────────────────────────────────────────────────────
+# local-opt-backup.sh exclusions (read via tar --exclude-from)
+#
+# FORMAT
+#   - One pattern per line. Blank lines and # comments are ignored.
+#   - Trailing comments need a space before the #. Never put a space before a
+#     literal # in a pattern (e.g. write \#innodb_redo, not " #innodb_redo").
+#   - Leading /  = real path (script strips the slash, tar runs with -C /).
+#     The script warns on startup if one of these matches nothing (stale).
+#   - No leading /  = global pattern, matched anywhere in the tree.
+#   - Wildcards follow tar rules: * also matches across /.
+#
+# NOTES
+#   - Script aborts if fewer than 10 entries remain (guards against a truncated
+#     file triggering a full backup).
+#   - Moved or renamed user/paths? sed -i 's|/old/path|/new/path|g' on this file.
+#   - Commit changes to git. It is the recovery copy if this file is ever
+#     missing after a restore.
+# ─────────────────────────────────────────────────────────────
+
+# ── Global patterns ──
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+node_modules
+venv
+_dry_run_output
+lost+found
+*~
+*.old
+*.log
+*.log.gz
+*.log.??
+*.tmp
+*.pid
+*.swp
+*.bak
+*.js.map
+*.sock
+*.core
+*.ghost_watcher_state
+ipc-socket
+lockfile
+GPUCache
+CachedImages
+Crash Reports
+.terraform
+
+# ── Per-stack paths ──
+# ── arrs ──
+/opt/stacks/arrs/config/*/*.db-shm
+/opt/stacks/arrs/config/*/MediaCover
+/opt/stacks/arrs/config/*/logs
+/opt/stacks/arrs/config/*/log
+/opt/stacks/arrs/config/*/UpdateLogs
+# ── audibookshelf ──
+/opt/stacks/audiobookshelf/backups
+/opt/stacks/audiobookshelf/metadata/logs
+/opt/stacks/audiobookshelf/metadata/cache
+# ── jdownloader ──
+/opt/stacks/jdownloader/config/logs
+/opt/stacks/jdownloader/config/Core.jar
+/opt/stacks/jdownloader/config/JDownloader.jar
+/opt/stacks/jdownloader/config/libs
+/opt/stacks/jdownloader/config/jd
+/opt/stacks/jdownloader/config/tmp
+/opt/stacks/jdownloader/config/update
+/opt/stacks/jdownloader/config/translations
+/opt/stacks/jdownloader/config/themes
+# ── jellyfin ──
+/opt/stacks/jellyfin/config/transcodes
+/opt/stacks/jellyfin/config/cache
+/opt/stacks/jellyfin/config/data/metadata/People
+/opt/stacks/jellyfin/config/log
+# ── nextcloud ──
+/opt/stacks/nextcloud/html/apps
+/opt/stacks/nextcloud/html/core
+/opt/stacks/nextcloud/html/lib
+/opt/stacks/nextcloud/html/3rdparty
+/opt/stacks/nextcloud/html/dist
+/opt/stacks/nextcloud/html/resources
+/opt/stacks/nextcloud/html/ocs
+/opt/stacks/nextcloud/html/ocs-provider
+/opt/stacks/nextcloud/html/themes
+/opt/stacks/nextcloud/html/updater
+/opt/stacks/nextcloud/html/version.php
+/opt/stacks/nextcloud/db/\#innodb_redo
+/opt/stacks/nextcloud/db/\#innodb_temp
+# ── npm ──
+/opt/stacks/npm/data/logs
+# ── paperless ──
+/opt/stacks/paperless-ngx/redisdata
+# ── pihole ──
+/opt/stacks/pihole/etc-pihole/pihole-FTL.db
+/opt/stacks/pihole/etc-pihole/gravity.db
+/opt/stacks/pihole/etc-pihole/gravity_old.db
+/opt/stacks/pihole/etc-pihole/listsCache
+# ── qbittorrent ──
+/opt/stacks/qbittorrent/config/qBittorrent/data/logs
+/opt/stacks/qbittorrent/config/qBittorrent/data/GeoDB
+# ── scrutiny ──
+/opt/stacks/scrutiny/influxdb
+# ── syncthig ──
+/opt/stacks/syncthing/config/index-v2
+
+# ── ctrl_s_master
+/home/alice/ctrl_s_master/_logs
+/home/alice/ctrl_s_master/status.json
+/home/alice/ctrl_s_master/status_dashboard.md
+/home/alice/ctrl_s_master/vaults.hc
+
+# ── scripts ──
+/home/alice/scripts/status
+/home/alice/scripts/logs
+/home/alice/scripts/state

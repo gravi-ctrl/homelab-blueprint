@@ -16,6 +16,7 @@
 #   • Ensures the running‑stacks directory is owned by the script user so recovery can delete it
 #   • Verifies decrypted archive includes every configured backup path, aborting on missing items
 #   • Continues backup even if rclone listremotes fails, preventing premature abort
+#   • Requires a non‑empty exclude file, aborts if missing or too small, and warns on stale patterns.
 # ==============================================================================
 # RESTORE:
 #   1. Stop Docker:         sudo systemctl stop docker
@@ -97,6 +98,32 @@ if [ ! -f "$AGE_KEYFILE" ]; then
     echo "❌ Age key file not found at $AGE_KEYFILE"
     exit 1
 fi
+
+# --- EXCLUDES ---
+EXCLUDE_FILE="$(dirname "$(realpath "${BASH_SOURCE[0]}")")/local-opt-backup.exclude"
+
+clean_excludes() {
+    sed -E \
+        -e 's/[[:space:]]+#.*$//' \
+        -e 's/^[[:space:]]+//; s/[[:space:]]+$//' \
+        -e '/^#/d; /^$/d' \
+        "$EXCLUDE_FILE"
+}
+
+# tar runs with -C /, so member names have no leading slash
+build_excludes() { clean_excludes | sed 's|^/||'; }
+
+check_excludes() {
+    local pat
+    while IFS= read -r pat; do
+        compgen -G "$pat" >/dev/null || echo "  ⚠️ stale exclude (matches nothing): $pat"
+    done < <(clean_excludes | grep '^/')
+    return 0
+}
+
+[ -f "$EXCLUDE_FILE" ] || { echo "❌ Exclude file missing: $EXCLUDE_FILE"; exit 1; }
+[ "$(build_excludes | wc -l)" -ge 10 ] || { echo "❌ Exclude file looks empty/truncated"; exit 1; }
+check_excludes
 
 # Install dependencies if missing
 if ! command -v zstd &> /dev/null; then
@@ -323,84 +350,7 @@ BACKUP_PATHS=(
 set +e
 
 timeout 60m tar --use-compress-program="zstd -9 -T0 --long" -cf - \
-    --exclude='__pycache__' \
-    --exclude='*.pyc' \
-    --exclude='.pytest_cache' \
-    --exclude='.ruff_cache' \
-    --exclude='node_modules' \
-    --exclude='venv' \
-    --exclude='_dry_run_output' \
-    --exclude='lost+found' \
-    --exclude='*~' \
-    --exclude='*.old' \
-    --exclude='*.log' \
-    --exclude='*.log.gz' \
-    --exclude='*.log.??' \
-    --exclude='*.tmp' \
-    --exclude='*.pid' \
-    --exclude='*.swp' \
-    --exclude='*.bak' \
-    --exclude='*.js.map' \
-    --exclude='*.sock' \
-    --exclude='*.core' \
-    --exclude='*.ghost_watcher_state' \
-    --exclude='ipc-socket' \
-    --exclude='lockfile' \
-    --exclude='GPUCache' \
-    --exclude='CachedImages' \
-    --exclude='Crash Reports' \
-    --exclude='.terraform' \
-    --exclude="${STACKS_DIR}/arrs/config/*/*.db-shm" \
-    --exclude="${STACKS_DIR}/arrs/config/*/MediaCover" \
-    --exclude="${STACKS_DIR}/arrs/config/*/logs" \
-    --exclude="${STACKS_DIR}/arrs/config/*/log" \
-    --exclude="${STACKS_DIR}/arrs/config/*/UpdateLogs" \
-    --exclude="${STACKS_DIR}/audiobookshelf/backups" \
-    --exclude="${STACKS_DIR}/audiobookshelf/metadata/logs" \
-    --exclude="${STACKS_DIR}/audiobookshelf/metadata/cache" \
-    --exclude="${STACKS_DIR}/jdownloader/config/logs" \
-    --exclude="${STACKS_DIR}/jdownloader/config/Core.jar" \
-    --exclude="${STACKS_DIR}/jdownloader/config/JDownloader.jar" \
-    --exclude="${STACKS_DIR}/jdownloader/config/libs" \
-    --exclude="${STACKS_DIR}/jdownloader/config/jd" \
-    --exclude="${STACKS_DIR}/jdownloader/config/tmp" \
-    --exclude="${STACKS_DIR}/jdownloader/config/update" \
-    --exclude="${STACKS_DIR}/jdownloader/config/translations" \
-    --exclude="${STACKS_DIR}/jdownloader/config/themes" \
-    --exclude="${STACKS_DIR}/jellyfin/config/transcodes" \
-    --exclude="${STACKS_DIR}/jellyfin/config/cache" \
-    --exclude="${STACKS_DIR}/jellyfin/config/data/metadata/People" \
-    --exclude="${STACKS_DIR}/jellyfin/config/log" \
-    --exclude="${STACKS_DIR}/nextcloud/html/apps" \
-    --exclude="${STACKS_DIR}/nextcloud/html/core" \
-    --exclude="${STACKS_DIR}/nextcloud/html/lib" \
-    --exclude="${STACKS_DIR}/nextcloud/html/3rdparty" \
-    --exclude="${STACKS_DIR}/nextcloud/html/dist" \
-    --exclude="${STACKS_DIR}/nextcloud/html/resources" \
-    --exclude="${STACKS_DIR}/nextcloud/html/ocs" \
-    --exclude="${STACKS_DIR}/nextcloud/html/ocs-provider" \
-    --exclude="${STACKS_DIR}/nextcloud/html/themes" \
-    --exclude="${STACKS_DIR}/nextcloud/html/updater" \
-    --exclude="${STACKS_DIR}/nextcloud/html/version.php" \
-    --exclude="${STACKS_DIR}/nextcloud/db/\#innodb_redo" \
-    --exclude="${STACKS_DIR}/nextcloud/db/\#innodb_temp" \
-    --exclude="${STACKS_DIR}/npm/data/logs" \
-    --exclude="${STACKS_DIR}/paperless-ngx/redisdata" \
-    --exclude="${STACKS_DIR}/pihole/etc-pihole/pihole-FTL.db" \
-    --exclude="${STACKS_DIR}/pihole/etc-pihole/gravity.db" \
-    --exclude="${STACKS_DIR}/pihole/etc-pihole/gravity_old.db" \
-    --exclude="${STACKS_DIR}/pihole/etc-pihole/listsCache" \
-    --exclude="${STACKS_DIR}/qbittorrent/config/qBittorrent/data/logs" \
-    --exclude="${STACKS_DIR}/qbittorrent/config/qBittorrent/data/GeoDB" \
-    --exclude="${STACKS_DIR}/scrutiny/influxdb" \
-    --exclude="${STACKS_DIR}/syncthing/config/index-v2" \
-    --exclude="${CTRL_DIR}/_logs" \
-    --exclude="${CTRL_DIR}/status.json" \
-    --exclude="${CTRL_DIR}/status_dashboard.md" \
-    --exclude="${CTRL_DIR}/vaults.hc" \
-    --exclude="${USER_HOME}/scripts/status" \
-    --exclude="${USER_HOME}/scripts/logs" \
-    --exclude="${USER_HOME}/scripts/state" \
+    --exclude-from=<(build_excludes) \
     -C / \
     "${BACKUP_PATHS[@]}" \
 | age -e -r "$AGE_PUBKEY" -o "$BACKUP_DIR/$DOCKER_FILENAME"
