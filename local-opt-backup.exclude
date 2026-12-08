@@ -37,6 +37,9 @@ lost+found
 *.swp
 *.bak
 *.js.map
+*.css.map
+*.mjs.map
+*.cjs.map
 *.sock
 *.core
 *.ghost_watcher_state
@@ -73,6 +76,7 @@ Crash Reports
 /opt/stacks/jellyfin/config/cache
 /opt/stacks/jellyfin/config/data/metadata/People
 /opt/stacks/jellyfin/config/log
+/opt/stacks/jellyfin/config/data/data/splashscreen.png
 # ── nextcloud ──
 /opt/stacks/nextcloud/html/apps
 /opt/stacks/nextcloud/html/core
@@ -85,8 +89,8 @@ Crash Reports
 /opt/stacks/nextcloud/html/themes
 /opt/stacks/nextcloud/html/updater
 /opt/stacks/nextcloud/html/version.php
-/opt/stacks/nextcloud/db/\#innodb_redo
-/opt/stacks/nextcloud/db/\#innodb_temp
+/opt/stacks/nextcloud/db/ibtmp1
+/opt/stacks/nextcloud/html/custom_apps/files_archive/vendor/jarodxxx/zippy/tests
 # ── npm ──
 /opt/stacks/npm/data/logs
 # ── paperless ──
@@ -97,11 +101,11 @@ Crash Reports
 /opt/stacks/pihole/etc-pihole/gravity_old.db
 /opt/stacks/pihole/etc-pihole/listsCache
 # ── qbittorrent ──
-/opt/stacks/qbittorrent/config/qBittorrent/data/logs
-/opt/stacks/qbittorrent/config/qBittorrent/data/GeoDB
+/opt/stacks/qbittorrent/config/qBittorrent/logs
+/opt/stacks/qbittorrent/config/qBittorrent/GeoDB
 # ── scrutiny ──
 /opt/stacks/scrutiny/influxdb
-# ── syncthig ──
+# ── syncthing ──
 /opt/stacks/syncthing/config/index-v2
 
 # ── ctrl_s_master
