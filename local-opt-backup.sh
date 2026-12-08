@@ -363,6 +363,7 @@ timeout 60m tar --use-compress-program="zstd -9 -T0 --long" -cf - \
     --exclude="${STACKS_DIR}/jdownloader/config/JDownloader.jar" \
     --exclude="${STACKS_DIR}/jdownloader/config/libs" \
     --exclude="${STACKS_DIR}/jdownloader/config/jd" \
+    --exclude="${STACKS_DIR}/jdownloader/config/tmp" \
     --exclude="${STACKS_DIR}/jdownloader/config/update" \
     --exclude="${STACKS_DIR}/jdownloader/config/translations" \
     --exclude="${STACKS_DIR}/jdownloader/config/themes" \
