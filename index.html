@@ -252,7 +252,7 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
       <span class="brand-mark">Homelab</span>
       <h1>Automation Dashboard</h1>
     </div>
-    <div class="meta-line">Generated 2026-12-07 23:29 EET</div>
+    <div class="meta-line">Generated 2026-12-08 16:20 EET</div>
   </div>
 
   <div class="stats" id="stats"></div>
@@ -4978,7 +4978,8 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
         "Sends a Telegram warning if containers stay unhealthy after backup completes.",
         "Ensures the running‑stacks directory is owned by the script user so recovery can delete it",
         "Verifies decrypted archive includes every configured backup path, aborting on missing items",
-        "Continues backup even if rclone listremotes fails, preventing premature abort"
+        "Continues backup even if rclone listremotes fails, preventing premature abort",
+        "Requires a non‑empty exclude file, aborts if missing or too small, and warns on stale patterns."
       ],
       "category": "Core Scripts",
       "cron_ctx": "Root",
