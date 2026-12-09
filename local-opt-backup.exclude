@@ -50,7 +50,7 @@ CachedImages
 Crash Reports
 .terraform
 
-# ── Per-stack paths ──
+# ── per-stack paths ──
 # ── arrs ──
 /opt/stacks/arrs/config/*/*.db-shm
 /opt/stacks/arrs/config/*/MediaCover
