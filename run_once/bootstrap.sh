@@ -7,6 +7,7 @@
 #   • Validates SSH keys and permissions, preventing lockout and ensuring secure remote access.
 #   • Prevents accidental root execution, protecting the system during critical bootstrap operations.
 #   • Offers dual‑mode operation: full restore or fresh deployment, adapting to recovery scenarios.
+#   • Verifies age binary checksum before installation, ensuring tool integrity
 
 set -euo pipefail
 umask 0022
@@ -26,6 +27,9 @@ DIR_CTRL="$HOME/ctrl_s_master"
 DIR_STACKS="/opt/stacks"
 
 AGE_KEYFILE="/root/.backup-key.txt"
+AGE_VERSION="v1.4.0"
+AGE_SHA256="63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd"
+
 # ==============================================================================
 
 [[ $EUID -eq 0 ]] && { echo "ERROR: Don't run as root." >&2; exit 1; }
@@ -83,6 +87,36 @@ fi
 while true; do sudo -n true; sleep 60; kill -0 "$$" || exit; done >/dev/null 2>&1 &
 
 # ══════════════════════════════════════════════════════════════
+# PHASE 0: CORE TOOLS (both modes)
+# ══════════════════════════════════════════════════════════════
+header "PHASE 0" "Core Tools"
+
+task "Install base tools (zstd, curl)"
+quietly sudo apt-get update
+quietly sudo apt-get install -y zstd curl
+pass
+
+task "Install age ${AGE_VERSION} (pinned upstream)"
+[[ "$(dpkg --print-architecture)" == "amd64" ]] || {
+    echo -e "\n${RED}❌ ERROR: AGE_SHA256 is pinned for linux-amd64 only${NC}"; exit 1; }
+if grep -qF "${AGE_VERSION#v}" < <(/usr/local/bin/age --version 2>/dev/null); then
+    skip "already installed"
+else
+    AGE_TMP=$(mktemp -d)
+    AGE_TGZ="$AGE_TMP/age-${AGE_VERSION}-linux-amd64.tar.gz"
+    quietly curl -fsSL --proto '=https' --tlsv1.2 -o "$AGE_TGZ" \
+        "https://github.com/FiloSottile/age/releases/download/${AGE_VERSION}/age-${AGE_VERSION}-linux-amd64.tar.gz"
+    if ! echo "${AGE_SHA256}  ${AGE_TGZ}" | sha256sum -c --quiet - >>"$LOGFILE" 2>&1; then
+        rm -rf "$AGE_TMP"
+        echo -e "\n${RED}❌ ERROR: age checksum mismatch, refusing to install${NC}"; exit 1
+    fi
+    quietly tar -xzf "$AGE_TGZ" -C "$AGE_TMP"
+    quietly sudo install -m 0755 "$AGE_TMP"/age/age* /usr/local/bin/
+    rm -rf "$AGE_TMP"
+    pass "$(/usr/local/bin/age --version)"
+fi
+
+# ══════════════════════════════════════════════════════════════
 # PHASE 1: RESTORE OR FRESH
 # ══════════════════════════════════════════════════════════════
 # PHASE 1A: RESTORE
@@ -104,7 +138,6 @@ if [[ "$MODE" == "RESTORE" ]]; then
         read -r -s -p "B2 read-only application key: " B2_KEY < /dev/tty; echo
 
         task "Install rclone"
-        quietly sudo apt-get update
         quietly sudo apt-get install -y rclone
         pass
 
@@ -119,14 +152,9 @@ if [[ "$MODE" == "RESTORE" ]]; then
         pass "$LATEST"
     fi
 
-    task "Install decryption tools (age, zstd)"
-    quietly sudo apt-get update
-    quietly sudo apt-get install -y zstd age
-    pass
-
     task "Decrypt and extract system archive"
     # shellcheck disable=SC2024  # log file is user-owned
-    sudo age -d -i "$AGE_KEYFILE" "$BACKUP" 2>>"$LOGFILE" | \
+    sudo /usr/local/bin/age -d -i "$AGE_KEYFILE" "$BACKUP" 2>>"$LOGFILE" | \
     sudo tar --zstd --same-owner --numeric-owner --transform="s,^home/[^/]\+,${HOME#/}," -xf - -C / >>"$LOGFILE" 2>&1
     pass
 

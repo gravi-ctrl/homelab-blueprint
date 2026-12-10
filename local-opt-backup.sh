@@ -8,7 +8,7 @@
 #   • Dispatches to a background systemd unit when run interactively, allowing SSH sessions to close without interrupting the backup.
 #   • Sends periodic heartbeats to a health‑check endpoint, keeping the job alive during long operations and alerting on failure.
 #   • Issues a Telegram warning five minutes before stopping Docker for scheduled runs, keeping operators informed.
-#   • Installs missing dependencies (zstd, age) on the fly, ensuring the backup can run on minimal systems.
+#   • Installs missing zstd automatically; age must be pre‑installed manually via bootstrap.sh.
 #   • Prunes offsite archives older than a configurable period, always keeping a minimum number of recent copies.
 #   • Restores previously‑running Docker stacks if the backup aborts after stopping them.
 #   • Alerts via Telegram when offsite sync is skipped or fails, preserving the local backup.
@@ -131,7 +131,10 @@ if ! command -v zstd &> /dev/null; then
 fi
 
 if ! command -v age &> /dev/null; then
-    apt-get update && apt-get install -y age
+echo "❌ Error: age is not installed." >&2
+echo "   This tool requires manual installation via bootstrap.sh." >&2
+echo "   Please run: /opt/rabbit-hole/run_once/bootstrap.sh" >&2
+exit 1
 fi
 
 # Derive public key from identity file (age must be installed first)
