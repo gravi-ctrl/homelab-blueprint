@@ -99,7 +99,7 @@ pass
 task "Install age ${AGE_VERSION} (pinned upstream)"
 [[ "$(dpkg --print-architecture)" == "amd64" ]] || {
     echo -e "\n${RED}❌ ERROR: AGE_SHA256 is pinned for linux-amd64 only${NC}"; exit 1; }
-if /usr/local/bin/age --version 2>/dev/null | grep -qF "${AGE_VERSION#v}"; then
+if grep -qF "${AGE_VERSION#v}" < <(/usr/local/bin/age --version 2>/dev/null); then
     skip "already installed"
 else
     AGE_TMP=$(mktemp -d)
