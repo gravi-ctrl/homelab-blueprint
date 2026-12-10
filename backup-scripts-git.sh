@@ -159,10 +159,13 @@ publish_snapshots() {
     '!/run_once/dotfiles/' \
     '.env' '**/.env' '*.pem' '*.key' > "$wt/.gitignore"
 
+
+    echo "🚀 Pushing snapshots..."
     git -C "$wt" add -A
     if git -C "$wt" diff --cached --quiet; then
-        echo "   (No snapshot changes)"
+        echo "⏭️ No snapshot changes. Skipping..."
     else
+        echo "🔁 A change has been detected. Pushing snapshots..."
         git -C "$wt" commit -q -m "Snapshot $(date +%F)"
         git -C "$wt" push -q -u origin snapshots
     fi
