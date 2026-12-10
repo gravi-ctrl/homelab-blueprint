@@ -60,7 +60,7 @@ export HISTSIZE=12000
 export SAVEHIST=10000
 umask 0022
 
-# Make nvim the default editor
+# Nvim as the default editor
 export EDITOR=nvim
 export VISUAL=nvim
 
