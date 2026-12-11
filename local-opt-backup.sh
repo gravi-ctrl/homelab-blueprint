@@ -1,8 +1,12 @@
 #!/bin/bash
 # @DESCRIPTION: Backs up Docker stacks, `~/scripts`, `~/ctrl_s_master`, `~/.ssh`, /etc/ssh, var/lib/tailscale, and $HOME/.local/share/mkcert to an age-encrypted tar.zst archive
-# @USES_ENV: BACKUP_DIR, STACKS_DIR, AGE_KEYFILE, KUMA_HC_URL, CTRL_DIR, OFFSITE_BACKUP_TARGET, OFFSITE_KEEP_DAYS, OFFSITE_MIN_COPIES, TELEGRAM_DANTE_BOT_TOKEN, TELEGRAM_CHAT_ID
+# @USES_ENV: BACKUP_DIR, STACKS_DIR, AGE_RECIPIENTS, KUMA_HC_URL, CTRL_DIR, OFFSITE_BACKUP_TARGET, OFFSITE_KEEP_DAYS, OFFSITE_MIN_COPIES, TELEGRAM_DANTE_BOT_TOKEN, TELEGRAM_CHAT_ID
 # @CAPABILITIES:
 #   • Creates a single, age‑encrypted archive of Docker stacks, user scripts, SSH keys, and system configs for secure off‑site storage.
+#   • Encrypts to public recipients only; the backup's private key never lives on the server.
+#   • Verifies every archive end-to-end by decrypting it with a one-time, memory-only key that is discarded after the run.
+#   • Refuses to run unless the recipients file is tracked in git, matches origin/main, and holds only post-quantum keys.
+#   • Checks the encrypted header (post-quantum, expected recipient count) without needing any private key.
 #   • Gracefully stops and masks Docker before snapshotting, then automatically restores services to avoid data corruption.
 #   • Guarantees only one backup runs at a time with a lockfile, preventing race conditions and resource contention.
 #   • Dispatches to a background systemd unit when run interactively, allowing SSH sessions to close without interrupting the backup.
@@ -14,16 +18,18 @@
 #   • Alerts via Telegram when offsite sync is skipped or fails, preserving the local backup.
 #   • Sends a Telegram warning if containers stay unhealthy after backup completes.
 #   • Ensures the running‑stacks directory is owned by the script user so recovery can delete it
-#   • Verifies decrypted archive includes every configured backup path, aborting on missing items
+#   • Verifies the decrypted archive includes every configured backup path, aborting on missing items
 #   • Continues backup even if rclone listremotes fails, preventing premature abort
 #   • Requires a non‑empty exclude file, aborts if missing or too small, and warns on stale patterns.
 # ==============================================================================
-# RESTORE:
+# RESTORE (manual, without bootstrap.sh):
 #   1. Stop Docker:         sudo systemctl stop docker
-#   2. Decrypt & Extract:   sudo age -d -i /root/.backup-key.txt docker-stacks-*.tar.zst.age | sudo tar --zstd --same-owner --numeric-owner --transform="s,^home/[^/]\+,${HOME#/}," -xf - -C /
-#   3. Restart SSH:         sudo systemctl restart ssh
-#   4. Restart Docker:        sudo systemctl start docker
-# ==============================================================================
+#   2. Enter the key:       read -rs -p "Key: " KEY; echo     (paste from the password manager, hidden, never on disk)
+#   3. Decrypt & Extract:   age -d -i <(printf '%s\n' "$KEY") docker-stacks-DATE.tar.zst.age | sudo tar --zstd --same-owner --numeric-owner --transform="s,^home/[^/]\+,${HOME#/}," -xf - -C /
+#   4. Forget the key:      unset KEY
+#   5. Restart SSH:         sudo systemctl restart ssh
+#   6. Restart Docker:      sudo systemctl start docker ==============================================================================
+
 set -euo pipefail
 shopt -s nullglob
 
@@ -89,13 +95,8 @@ fi
 echo $$ > "$LOCKFILE"
 
 # --- CONFIGURATION ---
-if [ -z "$KUMA_HC_URL" ] || [ -z "$AGE_KEYFILE" ] || [ -z "$STACKS_DIR" ] || [ -z "$BACKUP_DIR" ] || [ -z "$CTRL_DIR" ]; then
+if [ -z "${KUMA_HC_URL:-}" ] || [ -z "${AGE_RECIPIENTS:-}" ] || [ -z "${STACKS_DIR:-}" ] || [ -z "${BACKUP_DIR:-}" ] || [ -z "${CTRL_DIR:-}" ]; then
     echo "❌ Missing configuration in .env"
-    exit 1
-fi
-
-if [ ! -f "$AGE_KEYFILE" ]; then
-    echo "❌ Age key file not found at $AGE_KEYFILE"
     exit 1
 fi
 
@@ -130,15 +131,103 @@ if ! command -v zstd &> /dev/null; then
     apt-get update && apt-get install -y zstd
 fi
 
-if ! command -v age &> /dev/null; then
-echo "❌ Error: age is not installed." >&2
-echo "   This tool requires manual installation via bootstrap.sh." >&2
-echo "   Please run: /opt/rabbit-hole/run_once/bootstrap.sh" >&2
-exit 1
+for tool in age age-keygen age-inspect; do
+    if ! command -v "$tool" &> /dev/null; then
+        echo "❌ Error: $tool is not installed." >&2
+        echo "   age must be installed manually via bootstrap.sh." >&2
+        echo "   Please run: /opt/rabbit-hole/run_once/bootstrap.sh" >&2
+        exit 1
+    fi
+done
+command -v git &> /dev/null || { echo "❌ Error: git is required to validate $AGE_RECIPIENTS" >&2; exit 1; }
+
+# --- RECIPIENTS (PUBLIC KEY) VALIDATION ---
+# Everything here runs BEFORE Docker is touched, so a bad key file never costs downtime.
+# Sets RECIPIENT_COUNT (number of real recipients) on success.
+validate_recipients() {
+    local file="$1" real dir base ref rc bad
+    local -a git_q
+
+    if [ ! -f "$file" ] || [ ! -r "$file" ] || [ ! -s "$file" ]; then
+        echo "❌ Recipients file missing, unreadable or empty: $file"
+        return 1
+    fi
+
+    # Count real entries (skip comments and blank lines, CRLF-safe)
+    RECIPIENT_COUNT=$(tr -d '\r' < "$file" | grep -cvE '^[[:space:]]*(#|$)' || true)
+    if [ "$RECIPIENT_COUNT" -lt 1 ]; then
+        echo "❌ No recipients found in $file (only comments or blank lines)."
+        return 1
+    fi
+
+    # The file must be exactly what was reviewed in git. Root + user-owned repo needs
+    # safe.directory, or git refuses with "dubious ownership".
+    real=$(realpath "$file")
+    dir=$(dirname "$real")
+    base=$(basename "$real")
+    git_q=(git -c safe.directory='*' -C "$dir")
+
+    if ! "${git_q[@]}" ls-files --error-unmatch -- "$base" >/dev/null 2>&1; then
+        echo "❌ $file is not tracked in git. Commit it (via PR) before running backups."
+        return 1
+    fi
+
+    # Prefer origin/main (the PR-reviewed truth); fall back to HEAD if there is no remote ref.
+    ref="HEAD"
+    "${git_q[@]}" rev-parse --verify -q origin/main >/dev/null 2>&1 && ref="origin/main"
+
+    rc=0
+    "${git_q[@]}" diff --quiet "$ref" -- "$base" >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -eq 1 ]; then
+        echo "❌ $file differs from $ref. Refusing to encrypt to an unreviewed key."
+        echo "   Inspect with: git -C $dir diff $ref -- $base"
+        return 1
+    elif [ "$rc" -ne 0 ]; then
+        echo "❌ Could not compare $file against $ref (git exit $rc)."
+        return 1
+    fi
+
+    # Final word goes to age itself: it must parse every recipient.
+    local err
+    if ! err=$(age -e -R "$file" -o /dev/null </dev/null 2>&1); then
+        echo "❌ age rejected $file:"
+        sed 's/^/     /' <<< "$err" | head -3
+        return 1
+    fi
+
+    return 0
+}
+
+validate_recipients "$AGE_RECIPIENTS" || exit 1
+echo "🔑 Recipients OK: $RECIPIENT_COUNT post-quantum key(s), matches git."
+
+# --- ONE-TIME VERIFICATION KEY ---
+# Generated fresh every run and kept ONLY in this shell's memory (never exported,
+# never written to disk, never on a command line). The archive is encrypted to the
+# real recipients AND this key; decrypting with it proves the exact file on disk is
+# intact. It is discarded right after verification.
+if ! TMP_KEY=$(age-keygen 2>/dev/null) || [[ "$TMP_KEY" != *AGE-SECRET-KEY-PQ-1* ]]; then
+    echo "❌ Failed to generate a post-quantum verification key."
+    exit 1
+fi
+if ! TMP_RECIPIENT=$(age-keygen -y <(printf '%s\n' "$TMP_KEY") 2>/dev/null) || [[ "$TMP_RECIPIENT" != age1pq1* ]]; then
+    echo "❌ Failed to derive the verification recipient."
+    exit 1
 fi
 
-# Derive public key from identity file (age must be installed first)
-AGE_PUBKEY=$(age-keygen -y "$AGE_KEYFILE") || { echo "❌ Failed to read public key from $AGE_KEYFILE"; exit 1; }
+# Round-trip self-test with the exact recipient set, still before Docker goes down.
+# Also rejects classic keys: age refuses to mix them with the post-quantum verification key.
+PROBE_ERR=$(mktemp)
+if ! PROBE=$(printf 'probe' \
+        | age -e -R "$AGE_RECIPIENTS" -r "$TMP_RECIPIENT" 2>"$PROBE_ERR" \
+        | age -d -i <(printf '%s\n' "$TMP_KEY") 2>>"$PROBE_ERR") || [ "$PROBE" != "probe" ]; then
+    echo "❌ Encryption self-test failed. Not touching Docker."
+    sed 's/^/     /' "$PROBE_ERR" | grep -v 'report unexpected' | head -3 || true
+    rm -f "$PROBE_ERR"
+    exit 1
+fi
+rm -f "$PROBE_ERR"
+EXPECTED_STANZAS=$((RECIPIENT_COUNT + 1))
 
 mkdir -p "$BACKUP_DIR"
 mkdir -p "$(dirname "$RUNNING_STACKS_FILE")"
@@ -182,10 +271,13 @@ HEARTBEAT_PID=""
 cleanup() {
     set +e
 
+    # 0. Drop the verification key from memory
+    unset TMP_KEY TMP_RECIPIENT
+
     # 1. Kill Heartbeat
     if [ -n "$HEARTBEAT_PID" ]; then
-        kill $HEARTBEAT_PID 2>/dev/null || true
-        wait $HEARTBEAT_PID 2>/dev/null || true
+        kill "$HEARTBEAT_PID" 2>/dev/null || true
+        wait "$HEARTBEAT_PID" 2>/dev/null || true
     fi
 
     # 2. Ensure Docker is unmasked and started
@@ -206,7 +298,8 @@ cleanup() {
 
     # 4. Remove lock & temp files. Keep the stacks snapshot if Docker never came back,
     #    so the recovery script (`local-opt-backup-recover.sh`) still has something to work from.
-    rm -f "$LOCKFILE" /tmp/backup-uid.txt
+    rm -f "$LOCKFILE" /tmp/backup-uid.txt "${LISTING:-}"
+
     if docker info &>/dev/null; then rm -f "$RUNNING_STACKS_FILE"; fi
 
     systemctl stop docker-backup-rescue.timer 2>/dev/null || true
@@ -356,10 +449,9 @@ timeout 60m tar --use-compress-program="zstd -9 -T0 --long" -cf - \
     --exclude-from=<(build_excludes) \
     -C / \
     "${BACKUP_PATHS[@]}" \
-| age -e -r "$AGE_PUBKEY" -o "$BACKUP_DIR/$DOCKER_FILENAME"
+| age -e -R "$AGE_RECIPIENTS" -r "$TMP_RECIPIENT" -o "$BACKUP_DIR/$DOCKER_FILENAME"
 
 STATUSES=("${PIPESTATUS[@]}")
-
 TAR_EXIT_CODE=${STATUSES[0]}
 AGE_EXIT_CODE=${STATUSES[1]}
 
@@ -392,72 +484,81 @@ if [[ ( $TAR_EXIT_CODE -eq 0 || $TAR_EXIT_CODE -eq 1 ) && $AGE_EXIT_CODE -eq 0 ]
     else
         echo "✅ Backup successful."
     fi
+
     echo "Verifying backup integrity..."
-    if age -d -i "$AGE_KEYFILE" "$BACKUP_DIR/$DOCKER_FILENAME" | zstd -t 2>&1 | \
-    sed "s|/\*stdin\*\\\\|$DOCKER_FILENAME|" | \
-    awk 'match($0, /([0-9]+) bytes/, a) {
-        b = a[1]+0
-        if (b >= 2^30) hr = sprintf("%.2f GiB", b/2^30)
-        else if (b >= 2^20) hr = sprintf("%.2f MiB", b/2^20)
-        else hr = sprintf("%.2f KiB", b/2^10)
-        sub(/[0-9]+ bytes/, hr)
-    } 1'; then
-        echo "✅ Backup verified (decryption + integrity)"
-        echo "Verifying archive contents..."
-        LISTING=$(mktemp)
-        if ! age -d -i "$AGE_KEYFILE" "$BACKUP_DIR/$DOCKER_FILENAME" | tar --zstd -tf - > "$LISTING"; then
-            echo "❌ Could not list archive contents."
-            rm -f "$LISTING" "$BACKUP_DIR/$DOCKER_FILENAME"
+    ARCHIVE="$BACKUP_DIR/$DOCKER_FILENAME"
+
+    # 1. Header check (no key needed): post-quantum, and exactly our recipients + the verification key.
+    INSPECT=$(age-inspect --json "$ARCHIVE" 2>&1) || INSPECT=""
+    STANZAS=$(grep -c '"mlkem768x25519"' <<< "$INSPECT" || true)
+    if ! grep -q '"postquantum": "yes"' <<< "$INSPECT" || [ "$STANZAS" -ne "$EXPECTED_STANZAS" ]; then
+        echo "❌ Header check FAILED (expected $EXPECTED_STANZAS post-quantum recipients, found $STANZAS)."
+        rm -f "$ARCHIVE"
+        exit 1
+    fi
+    echo "✅ Header OK: post-quantum, $STANZAS recipient(s) incl. verification key"
+
+    # 2. Full decrypt of the exact file on disk with the one-time key. age authenticates
+    #    every chunk, so any corruption fails here; tar --zstd checks compression + structure.
+    LISTING=$(mktemp)
+    set +e
+    age -d -i <(printf '%s\n' "$TMP_KEY") "$ARCHIVE" | tar --zstd -tf - > "$LISTING"
+    VERIFY_STATUSES=("${PIPESTATUS[@]}")
+    set -e
+    unset TMP_KEY TMP_RECIPIENT
+
+    if [ "${VERIFY_STATUSES[0]}" -ne 0 ] || [ "${VERIFY_STATUSES[1]}" -ne 0 ] || [ ! -s "$LISTING" ]; then
+        echo "❌ Verification FAILED (age=${VERIFY_STATUSES[0]} tar=${VERIFY_STATUSES[1]}). Archive is corrupt."
+        rm -f "$ARCHIVE" "$LISTING"
+        exit 1
+    fi
+    echo "✅ Archive decrypts and extracts cleanly — $(du -h "$ARCHIVE" | cut -f1)"
+
+    # 3. Every configured path must be inside.
+    for p in "${BACKUP_PATHS[@]}"; do
+        if ! grep -qE "^${p}(/|$)" "$LISTING"; then
+            echo "❌ Missing from archive: $p"
+            rm -f "$LISTING" "$ARCHIVE"
             exit 1
         fi
-        for p in "${BACKUP_PATHS[@]}"; do
-            if ! grep -qE "^${p}(/|$)" "$LISTING"; then
-                echo "❌ Missing from archive: $p"
-                rm -f "$LISTING" "$BACKUP_DIR/$DOCKER_FILENAME"
-                exit 1
+    done
+    rm -f "$LISTING"
+    echo "✅ Archive contents verified"
+
+    ls -1t "$BACKUP_DIR"/docker-stacks-*.tar.zst.age \
+        | tail -n +3 \
+        | xargs -r rm -f
+
+    # --- OFFSITE REPLICATION ---
+    echo "☁️ Checking offsite replication..."
+    if [ -z "${OFFSITE_BACKUP_TARGET:-}" ]; then
+        offsite_alert "SKIPPED" "OFFSITE_BACKUP_TARGET not set in .env"
+    elif command -v rclone &>/dev/null; then
+        REMOTE_NAME="${OFFSITE_BACKUP_TARGET%%:*}" # Extracts "b2", "gdrive", "r2", etc.
+
+        # Verify the remote actually exists in rclone.conf before running
+        remotes="$(rclone listremotes 2>/dev/null || true)"
+        if grep -Fxq "${REMOTE_NAME}:" <<<"$remotes"; then
+            echo "  → Uploading verified archive to ${REMOTE_NAME} (${OFFSITE_BACKUP_TARGET})..."
+            if rclone copy "$ARCHIVE" "${OFFSITE_BACKUP_TARGET}/" \
+                --stats 30s --stats-one-line --stats-log-level NOTICE; then
+                echo "  ✅ Offsite upload successful."
+                prune_offsite "${OFFSITE_BACKUP_TARGET}"
+            else
+                offsite_alert "FAILED" "upload to ${REMOTE_NAME} failed, check network or credentials"
             fi
-        done
-        rm -f "$LISTING"
-        echo "✅ Archive contents verified"
-        ls -1t "$BACKUP_DIR"/docker-stacks-*.tar.zst.age \
-            | tail -n +3 \
-            | xargs -r rm -f
-
-			# --- OFFSITE REPLICATION ---
-			echo "☁️ Checking offsite replication..."
-			if [ -z "${OFFSITE_BACKUP_TARGET:-}" ]; then
-				offsite_alert "SKIPPED" "OFFSITE_BACKUP_TARGET not set in .env"
-			elif command -v rclone &>/dev/null; then
-				REMOTE_NAME="${OFFSITE_BACKUP_TARGET%%:*}" # Extracts "b2", "gdrive", "r2", etc.
-
-				# Verify the remote actually exists in rclone.conf before running
-				remotes="$(rclone listremotes 2>/dev/null || true)"
-				if grep -Fxq "${REMOTE_NAME}:" <<<"$remotes"; then
-					echo "  → Uploading verified archive to ${REMOTE_NAME} (${OFFSITE_BACKUP_TARGET})..."
-					if rclone copy "$BACKUP_DIR/$DOCKER_FILENAME" "${OFFSITE_BACKUP_TARGET}/" \
-					    --stats 30s --stats-one-line --stats-log-level NOTICE; then
-						echo "  ✅ Offsite upload successful."
-						prune_offsite "${OFFSITE_BACKUP_TARGET}"
-					else
-						offsite_alert "FAILED" "upload to ${REMOTE_NAME} failed, check network or credentials"
-					fi
-				else
-					offsite_alert "SKIPPED" "rclone remote '${REMOTE_NAME}:' not configured"
-				fi
-			else
-				offsite_alert "SKIPPED" "rclone not installed"
-			fi
+        else
+            offsite_alert "SKIPPED" "rclone remote '${REMOTE_NAME}:' not configured"
+        fi
     else
-        echo "❌ Backup CORRUPT or key mismatch."
-        rm -f "$BACKUP_DIR/$DOCKER_FILENAME"
-        exit 1
+        offsite_alert "SKIPPED" "rclone not installed"
     fi
 elif [ $TAR_EXIT_CODE -eq 124 ]; then
     echo "❌ Backup TIMED OUT (>60m). Docker restarted."
     rm -f "$BACKUP_DIR/$DOCKER_FILENAME"
     exit 1
 else
-    echo "❌ Tar backup failed (Code $TAR_EXIT_CODE)!"
+    echo "❌ Backup pipeline failed (tar=$TAR_EXIT_CODE age=$AGE_EXIT_CODE)"
     rm -f "$BACKUP_DIR/$DOCKER_FILENAME"
     exit 1
 fi
@@ -513,7 +614,7 @@ else
         fi
     done
 
-    # Final report: Use our memory of recent failures if we have them, 
+    # Final report: Use our memory of recent failures if we have them,
     # or CURRENT_STUCK if we just flat-out timed out.
     if [ "$ALL_HEALTHY" = false ] || [ -n "$RECENT_FAILURES" ]; then
         # Combine current and recent failures, sort them, and remove duplicates

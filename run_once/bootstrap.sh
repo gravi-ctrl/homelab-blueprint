@@ -8,6 +8,7 @@
 #   • Prevents accidental root execution, protecting the system during critical bootstrap operations.
 #   • Offers dual‑mode operation: full restore or fresh deployment, adapting to recovery scenarios.
 #   • Verifies age binary checksum before installation, ensuring tool integrity
+#   • Takes the backup private key by hidden paste and keeps it in memory only, never on disk
 
 set -euo pipefail
 umask 0022
@@ -26,7 +27,7 @@ DIR_SCRIPTS="$HOME/scripts"
 DIR_CTRL="$HOME/ctrl_s_master"
 DIR_STACKS="/opt/stacks"
 
-AGE_KEYFILE="/root/.backup-key.txt"
+# run sha256sum bootstrap.sh after every version bump
 AGE_VERSION="v1.4.0"
 AGE_SHA256="63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd"
 
@@ -124,8 +125,17 @@ fi
 if [[ "$MODE" == "RESTORE" ]]; then
     header "PHASE 1A" "Restore Mode"
 
-    task "Verify decryption key and archive"
-    sudo [ -f "$AGE_KEYFILE" ] || { echo -e "\n${RED}❌ ERROR: Decryption key not found at $AGE_KEYFILE${NC}"; exit 1; }
+    # The private key is pasted, held in memory only, and never written to disk
+    echo -e "${YELLOW}Paste the backup private key (AGE-SECRET-KEY-PQ-1…) from your password manager:${NC}"
+    read -r -s -p "Key: " AGE_KEY < /dev/tty; echo
+    AGE_KEY="${AGE_KEY//[[:space:]]/}"   # strip stray spaces/CR from the paste
+
+    task "Validate decryption key"
+    [[ "$AGE_KEY" == AGE-SECRET-KEY-PQ-1* ]] || {
+        echo -e "\n${RED}❌ ERROR: That isn't a post-quantum age key (expected AGE-SECRET-KEY-PQ-1…).${NC}"; exit 1; }
+    /usr/local/bin/age-keygen -y <(printf '%s\n' "$AGE_KEY") >/dev/null 2>&1 || {
+        echo -e "\n${RED}❌ ERROR: Key is malformed (check the paste).${NC}"; exit 1; }
+    pass
 
     BACKUP=$(ls -t "$HOME"/docker-stacks-*.tar.zst.age 2>/dev/null | head -1 || true)
 
@@ -143,19 +153,42 @@ if [[ "$MODE" == "RESTORE" ]]; then
 
         task "Download latest archive from B2"
         export RCLONE_CONFIG_B2_TYPE=b2 RCLONE_CONFIG_B2_ACCOUNT="$B2_ID" RCLONE_CONFIG_B2_KEY="$B2_KEY"
-        LATEST=$(rclone lsf --files-only "${B2_TARGET%/}/" 2>>"$LOGFILE" \
-            | grep -E '^docker-stacks-.*\.tar\.zst\.age$' | sort | tail -1 || true)
+        # First, check whether B2 listing actually succeeds.
+        # This distinguishes invalid credentials / access errors from an empty bucket.
+        if ! B2_FILES=$(rclone lsf --files-only "${B2_TARGET%/}/" 2>>"$LOGFILE"); then
+            echo -e "\n${RED}❌ ERROR: Failed to access B2.${NC}" >&2
+            echo -e "   Check your B2 key ID, application key, bucket permissions, and network." >&2
+            echo -e "   Rclone error details:" >&2
+            tail -n 10 "$LOGFILE" >&2
+            exit 1
+        fi
+
+        # Listing succeeded. Now look for the latest matching backup.
+        LATEST=$(printf '%s\n' "$B2_FILES" |
+            grep -E '^docker-stacks-.*\.tar\.zst\.age$' |
+            sort | tail -1 || true)
+
         [[ -n "$LATEST" ]] || { echo -e "\n${RED}❌ ERROR: No archive found at ${B2_TARGET}${NC}"; exit 1; }
         quietly rclone copy "${B2_TARGET%/}/$LATEST" "$HOME/"
         unset B2_ID B2_KEY RCLONE_CONFIG_B2_TYPE RCLONE_CONFIG_B2_ACCOUNT RCLONE_CONFIG_B2_KEY
         BACKUP="$HOME/$LATEST"
         pass "$LATEST"
+    else
+        task "Locate backup archive"
+        pass "$(basename "$BACKUP")"
     fi
 
+    # age runs as this user (sudo would close the in-memory key pipe), so the archive must be readable
+    [ -r "$BACKUP" ] || {
+        echo -e "${RED}❌ ERROR: $BACKUP is not readable by $(whoami). Fix with: sudo chown $(whoami): \"$BACKUP\"${NC}"; exit 1; }
+
     task "Decrypt and extract system archive"
+    # age runs as the user: sudo closes extra file descriptors, which would drop the <(…) key pipe.
+    # Only tar needs root, to restore ownership.
     # shellcheck disable=SC2024  # log file is user-owned
-    sudo /usr/local/bin/age -d -i "$AGE_KEYFILE" "$BACKUP" 2>>"$LOGFILE" | \
+    /usr/local/bin/age -d -i <(printf '%s\n' "$AGE_KEY") "$BACKUP" 2>>"$LOGFILE" | \
     sudo tar --zstd --same-owner --numeric-owner --transform="s,^home/[^/]\+,${HOME#/}," -xf - -C / >>"$LOGFILE" 2>&1
+    unset AGE_KEY
     pass
 
     task "Fix extracted file ownership"
