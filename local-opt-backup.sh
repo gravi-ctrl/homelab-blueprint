@@ -145,7 +145,7 @@ command -v git &> /dev/null || { echo "❌ Error: git is required to validate $A
 # Everything here runs BEFORE Docker is touched, so a bad key file never costs downtime.
 # Sets RECIPIENT_COUNT (number of real recipients) on success.
 validate_recipients() {
-    local file="$1" real dir base ref rc bad
+    local file="$1" real dir base ref rc
     local -a git_q
 
     if [ ! -f "$file" ] || [ ! -r "$file" ] || [ ! -s "$file" ]; then
