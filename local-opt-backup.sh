@@ -21,6 +21,7 @@
 #   • Verifies the decrypted archive includes every configured backup path, aborting on missing items
 #   • Continues backup even if rclone listremotes fails, preventing premature abort
 #   • Requires a non‑empty exclude file, aborts if missing or too small, and warns on stale patterns.
+#   • Logs a critical error and keeps the rescue timer armed when Docker is unavailable during cleanup.
 # ==============================================================================
 # RESTORE (manual, without bootstrap.sh):
 #   1. Stop Docker:         sudo systemctl stop docker
@@ -300,9 +301,13 @@ cleanup() {
     #    so the recovery script (`local-opt-backup-recover.sh`) still has something to work from.
     rm -f "$LOCKFILE" /tmp/backup-uid.txt "${LISTING:-}"
 
-    if docker info &>/dev/null; then rm -f "$RUNNING_STACKS_FILE"; fi
-
-    systemctl stop docker-backup-rescue.timer 2>/dev/null || true
+    if docker info &>/dev/null; then
+        rm -f "$RUNNING_STACKS_FILE"
+        systemctl stop docker-backup-rescue.timer 2>/dev/null || true
+    else
+        echo "❌ CRITICAL: Docker is still unavailable."
+        echo "   Rescue timer remains armed."
+    fi
 }
 
 # Trap signals: EXIT (Success/Fail), INT (Ctrl+C), TERM (Kill), HUP (Disconnect)
