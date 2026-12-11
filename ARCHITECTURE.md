@@ -105,6 +105,42 @@ It only touches a few private folders, so it can't reach things that rightfully 
 
 ---
 
+## 4.6. Backup encryption: pinned `age`, post-quantum keys, and keeping the recovery key off the server
+
+**`age` is pinned, not installed from apt.** The Ubuntu package on my server is 1.2.1, while I need upstream 1.4.0. The important difference is that 1.4.0 makes post-quantum keys the default. An apt-installed copy on a rebuilt server could therefore leave me unable to read my backups. So `bootstrap.sh` installs the pinned version in Phase 0, for both Full Recovery and Fresh Start:
+
+```bash
+AGE_VERSION="v1.4.0"
+AGE_SHA256="<sha256 of age-v1.4.0-linux-amd64.tar.gz>"
+```
+
+The tarball is downloaded from the GitHub release, checked against the pinned SHA-256, and installed to `/usr/local/bin`. A mismatch stops the bootstrap. The restore step calls `/usr/local/bin/age` by its full path, so it can't accidentally pick up an older copy. I also purge apt's `age`, so it doesn't appear in `my_installed_apps.txt` and get reinstalled by `setup.sh`.
+
+**Bumping the version.** On my PC, I verify the new release's `.proof` file with `sigsum-verify`, using the keys and policy in `SIGSUM.md` at that release tag. Then I calculate and pin the tarball's SHA-256. The restore process only needs that pinned hash to check the download; it doesn't need Sigsum installed.
+
+**Post-quantum keys.** The recipients are ML-KEM-768/X25519 hybrid keys (`age1pq1...`). I deleted the old archives encrypted only to X25519 keys, both locally and on B2. Keeping them would mean someone could copy them now and hold on to them in case future quantum computers make those old keys breakable. Re-encrypting with a new key doesn't make an old copy safe, so I chose not to keep those archives.
+
+**Why the recovery key stays off the server.** The server has the public recipients in `AGE_RECIPIENTS`, not the private recovery identity. The public keys let it encrypt backups, but they can't decrypt them. The matching private identity stays in my password manager and is entered when I need to restore.
+
+I still wanted the backup job to check the archive it had just created. My first idea was to put the real private key on the server so the script could decrypt its own backup. I decided against that: a server compromise would then expose not just the live data, but also every retained archive the key could open. Those older copies can contain files, credentials and configurations that have since been deleted or changed. That's too much to hand over just to automate a check.
+
+**The compromise: a one-time verification key.** `local-opt-backup.sh` generates a fresh post-quantum key pair for each run. The private key is held in a shell variable, not exported or deliberately written to a file. The script encrypts the archive to both the real public recipients and this temporary public recipient.
+
+Once the archive has been written, the script:
+1. Checks its header with `age-inspect`, including the post-quantum recipient stanzas and expected recipient count.
+2. Decrypts the archive using the temporary private key and passes it through `tar --zstd -tf`. This checks the encrypted data, Zstandard stream and tar structure.
+3. Checks that every configured backup path is present.
+4. Unsets the temporary key after verification.
+
+That gives me an end-to-end check of the actual file on disk without putting the permanent recovery key on the server.
+
+**Known limits.**
+- The temporary key only exists for the backup run, but a root-level compromise during that run could still expose it. This doesn't protect a server that's actively compromised.
+- Verification with the temporary key proves that the archive can be decrypted through that recipient and that its contents are readable. It does **not** prove that the permanent recovery identity matches one of the real public recipients. I still need to test the real recovery key separately with an actual restore.
+- The pinned download is for `linux-amd64` only. Restoring onto ARM fails at the architecture check rather than downloading a different tarball whose hash hasn't been pinned.
+
+---
+
 ## 5. `cron-guard --mode mute`: Started as a Label, Became Useful
 
 `mute` started as a labeling trick.
