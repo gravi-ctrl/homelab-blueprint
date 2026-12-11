@@ -34,7 +34,7 @@ This is the automation engine behind my home server. It issues its own certifica
 
 **Alerts.** Every scheduled job runs through a small wrapper I wrote, `cron-guard.py`, so I get a Telegram message for almost everything. If a job crashes and spits out a huge log, I get a short summary on my phone and the full output is saved on the server.
 
-**Backups.** The server takes a snapshot of itself every day: scripts, crontabs, package lists and so on. Once a week it makes an encrypted archive (with `age`) of the whole stack, checks that it's good, and copies it offsite to Backblaze B2. I tested a full restore on a wiped VM, pulling the archive from B2, and the machine was back online in about **27 minutes**: about 14 for the OS install and about 12 for the stack restore (see the runbook below).
+**Backups.** The server takes a snapshot of itself every day: scripts, crontabs, package lists and so on. Once a week it makes an encrypted archive (with `age`, post-quantum keys) of the whole stack and copies it offsite to Backblaze B2. The server only holds the public key, so it can encrypt backups but never decrypt them; each archive is verified by decrypting it with a one-time key that only exists in memory during the run. I tested a full restore on a wiped VM, pulling the archive from B2, and the machine was back online in about **27 minutes**: about 14 for the OS install and about 12 for the stack restore (see the runbook below).
 
 **Docs drafted by an LLM from the code, then verified.** After I write or change a script, I run `doc-injector.py`. It asks an LLM what the script does and writes the answer into the script's header. At 5 AM the live dashboard picks those headers up, so the docs stay in sync with the code.
 
@@ -128,6 +128,9 @@ The full backup archive has everything needed to bring back the exact state:
 | `~/.ssh` | Deploy keys & authorized_keys | Restored via tarball (Full) or pre-flight checklist (Fresh) |
 | `/etc/ssh` | Host keys & custom daemon configs | Restored via tarball (Full) or `setup.sh` drop-in (Fresh) |
 | `~/.local/share/mkcert` | Local CA for SSL | Restored via tarball (Full) or recreated on Fresh |
+| `/var/lib/tailscale` | Tailscale node identity & keys | Restored via tarball (Full): same machine name and Tailscale IP, no re-login. On Fresh, run `sudo tailscale up` and log in again |
+> [!WARNING]
+> Restoring `/var/lib/tailscale` brings back the server's Tailscale identity. Make sure the old machine is offline first, since two machines can't share one identity.
 
 ---
 <p align="center"><b>[ RUNBOOK ]</b></p>
@@ -142,11 +145,7 @@ The bootstrap script is designed to handle both a **Full Recovery** (decrypts ar
 Choose your scenario before running the script:
 
 *   **Option A: Full Recovery**
-    Retrieve your age decryption key and paste it:
-    ```bash
-    sudo install -m 600 /dev/null /root/.backup-key.txt
-    sudo nano /root/.backup-key.txt
-    ```
+    Have the backup's age private key (`AGE-SECRET-KEY-PQ-1…`) ready in your password manager. The script asks for it at a hidden prompt, keeps it in memory only, and never writes it to disk.
     Then pick where the archive comes from:
     *   **A1 (local):** place `docker-stacks-*.tar.zst.age` in `$HOME`.
     *   **A2 (offsite):** leave `$HOME` empty. The script offers to fetch the latest archive
@@ -249,6 +248,8 @@ find /opt/stacks -maxdepth 2 -name "compose.yml" -execdir docker compose up -d \
 
 **3. Re-link the offsite backup:**
 The restore key used during bootstrap is read-only and was never saved on the server, so the rebuilt machine can't upload yet. Run the `rclone config create` command that `setup.sh` prints at the end, using the **upload** key from your password manager. Until you do this, weekly backups will not reach B2.
+
+The backup's private key is not needed here: weekly backups encrypt to the public key in `age-recipients.txt`, which came back with the repo. Keep the private key in your password manager only.
 
 ---
 
