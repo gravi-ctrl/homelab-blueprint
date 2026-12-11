@@ -105,33 +105,6 @@ It only touches a few private folders, so it can't reach things that rightfully 
 
 ---
 
-## 4.6 Backup encryption: pinned `age`, post-quantum keys, and why the key stays on the server
-
-**`age` is pinned, not installed from apt.** Ubuntu's apt package lagged far behind upstream (1.2.1 vs 1.4.0), and there's no official apt repo. Since 1.4.0 makes post-quantum keys the default, an apt-installed `age` on a rebuilt server couldn't even read my backups. So `bootstrap.sh` installs it in Phase 0, for both Full Recovery and Fresh Start:
-```bash
-AGE_VERSION="v1.4.0"
-AGE_SHA256="<sha256 of age-v1.4.0-linux-amd64.tar.gz>"
-```
-The tarball is downloaded from the GitHub release, checked against the pinned hash, and installed to `/usr/local/bin`. A mismatch stops the bootstrap. The decrypt step calls `/usr/local/bin/age` by its full path, so an old apt copy can never be picked by accident. apt's `age` is purged, so it drops out of `my_installed_apps.txt` and `setup.sh` won't reinstall it.
-
-**Bumping the version.** On my PC: verify the new tarball's `.proof` file with `sigsum-verify` (keys and policy from `SIGSUM.md` at that release tag), then pin its sha256. The restore path only runs `sha256sum -c`, so it needs no extra tools, but the pinned hash is backed by the transparency log.
-
-**Post-quantum keys.** Backups are encrypted to a post-quantum (ML-KEM + X25519 hybrid) key. When I switched, I deleted every archive encrypted to the old X25519 key, locally and on B2, because those were open to "harvest now, decrypt later": anyone who copies them today could decrypt them once quantum computers can break X25519.
-
-**Why the private key stays on the server.** I tried encrypting to the public key only (`age -R`), which keeps the private key off the server, and verifying the plaintext stream with `tee` before encryption. I rejected it:
-- **What it protects is small.** It only keeps *old* offsite snapshots safe from someone who breaks into the server. That person already has all the live data the archives contain.
-- **What it costs is the important part.** Without the key, the script can no longer decrypt the exact file it just wrote. A recipient that doesn't match my real key, or a file damaged after encryption, would only show up on recovery day. A backup I can't trust to open is worse than a key on disk.
-
-So `local-opt-backup.sh` derives the public key from the identity (`age-keygen -y`) to encrypt, then decrypts the finished archive to verify it. The key lives at `/root/.backup-key.txt`, created `600 root:root` (`sudo install -m 600 /dev/null …` before pasting, so it's never readable even briefly), and is not in `BACKUP_PATHS`.
-
-**Known limits.**
-- A server compromise exposes the key, and with it any offsite archives still within retention.
-- The pin covers `linux-amd64` only. Restoring onto ARM fails on purpose at the arch check, rather than downloading a tarball the hash can't match.
-
----
-
----
-
 ## 5. `cron-guard --mode mute`: Started as a Label, Became Useful
 
 `mute` started as a labeling trick.
@@ -511,8 +484,6 @@ Terraform is never applied from my workstation:
 **Backup, restore, permissions**
 - Fixing ownership after a disaster recovery? Check UID *and* GID. They can drift separately. (§4)
 - Adding custom container init scripts (S6-overlay)? Check `.git-perms`. Scripts in `custom-cont-init.d` must be `755 root:root`. (§10)
-- Restoring onto a new machine? Don't `apt install age`. Ubuntu's version can't read post-quantum backups. `bootstrap.sh` installs the pinned upstream binary. (§4.6)
-- Bumping `age`? Verify the release's `.proof` with `sigsum-verify` on your PC, then update both `AGE_VERSION` and `AGE_SHA256` in the same commit. (§4.6)
 
 **Fresh Start and SSH**
 - Cloning Git repos in scripts? Seed `known_hosts` with `ssh-keyscan` first, or the script hangs on the host prompt. (§11)
