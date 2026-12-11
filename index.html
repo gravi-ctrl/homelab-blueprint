@@ -252,7 +252,7 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
       <span class="brand-mark">Homelab</span>
       <h1>Automation Dashboard</h1>
     </div>
-    <div class="meta-line">Generated 2026-12-10 19:48 EET</div>
+    <div class="meta-line">Generated 2026-12-11 20:07 EET</div>
   </div>
 
   <div class="stats" id="stats"></div>
@@ -4339,7 +4339,7 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
         "local-opt-backup.sh"
       ],
       "mismatch": false,
-      "name": "AGE_KEYFILE",
+      "name": "AGE_RECIPIENTS",
       "script_used": [
         "local-opt-backup.sh"
       ]
@@ -4966,6 +4966,10 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
     {
       "capabilities": [
         "Creates a single, age‑encrypted archive of Docker stacks, user scripts, SSH keys, and system configs for secure off‑site storage.",
+        "Encrypts to public recipients only; the backup's private key never lives on the server.",
+        "Verifies every archive end-to-end by decrypting it with a one-time, memory-only key that is discarded after the run.",
+        "Refuses to run unless the recipients file is tracked in git, matches origin/main, and holds only post-quantum keys.",
+        "Checks the encrypted header (post-quantum, expected recipient count) without needing any private key.",
         "Gracefully stops and masks Docker before snapshotting, then automatically restores services to avoid data corruption.",
         "Guarantees only one backup runs at a time with a lockfile, preventing race conditions and resource contention.",
         "Dispatches to a background systemd unit when run interactively, allowing SSH sessions to close without interrupting the backup.",
@@ -4977,9 +4981,10 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
         "Alerts via Telegram when offsite sync is skipped or fails, preserving the local backup.",
         "Sends a Telegram warning if containers stay unhealthy after backup completes.",
         "Ensures the running‑stacks directory is owned by the script user so recovery can delete it",
-        "Verifies decrypted archive includes every configured backup path, aborting on missing items",
+        "Verifies the decrypted archive includes every configured backup path, aborting on missing items",
         "Continues backup even if rclone listremotes fails, preventing premature abort",
-        "Requires a non‑empty exclude file, aborts if missing or too small, and warns on stale patterns."
+        "Requires a non‑empty exclude file, aborts if missing or too small, and warns on stale patterns.",
+        "Logs a critical error and keeps the rescue timer armed when Docker is unavailable during cleanup."
       ],
       "category": "Core Scripts",
       "cron_ctx": "Root",
@@ -4995,7 +5000,7 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
       "env": [
         "BACKUP_DIR",
         "STACKS_DIR",
-        "AGE_KEYFILE",
+        "AGE_RECIPIENTS",
         "KUMA_HC_URL",
         "CTRL_DIR",
         "OFFSITE_BACKUP_TARGET",
@@ -5117,7 +5122,8 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
         "Validates SSH keys and permissions, preventing lockout and ensuring secure remote access.",
         "Prevents accidental root execution, protecting the system during critical bootstrap operations.",
         "Offers dual‑mode operation: full restore or fresh deployment, adapting to recovery scenarios.",
-        "Verifies age binary checksum before installation, ensuring tool integrity"
+        "Verifies age binary checksum before installation, ensuring tool integrity",
+        "Takes the backup private key by hidden paste and keeps it in memory only, never on disk"
       ],
       "category": "Run Once",
       "cron_ctx": "",
