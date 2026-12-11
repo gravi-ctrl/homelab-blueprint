@@ -144,8 +144,8 @@ Choose your scenario before running the script:
 *   **Option A: Full Recovery**
     Retrieve your age decryption key and paste it:
     ```bash
+    sudo install -m 600 /dev/null /root/.backup-key.txt
     sudo nano /root/.backup-key.txt
-    sudo chmod 600 /root/.backup-key.txt
     ```
     Then pick where the archive comes from:
     *   **A1 (local):** place `docker-stacks-*.tar.zst.age` in `$HOME`.
