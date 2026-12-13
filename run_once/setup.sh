@@ -568,6 +568,7 @@ fi
 task "Trust restored mkcert CA system-wide"
 if [ -d "$HOME/.local/share/mkcert" ] && [ -f "$HOME/.local/share/mkcert/rootCA.pem" ]; then
     quietly mkcert -install
+    sudo install -Dm644 "$HOME/.local/share/mkcert/rootCA.pem" /opt/certs/rootCA.pem
     pass
 else
     skip "no CA found"

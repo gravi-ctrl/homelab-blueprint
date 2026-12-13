@@ -511,6 +511,7 @@ cmd_init() {
 
     info "Initializing Certificate Authority..."
     mkcert -install
+    sudo install -Dm644 "$(mkcert -CAROOT)/rootCA.pem" /opt/certs/rootCA.pem
     log "CA created at $(mkcert -CAROOT)"
 
     ensure_services_file
@@ -530,6 +531,8 @@ cmd_export_ca() {
 
     mkdir -p "$SHARE_DIR"
     cp "${caroot}/rootCA.pem" "${SHARE_DIR}/"
+
+    sudo install -Dm644 "$(mkcert -CAROOT)/rootCA.pem" /opt/certs/rootCA.pem
 
     # DER format for Android
     openssl x509 -in "${caroot}/rootCA.pem" -inform PEM \
@@ -809,13 +812,6 @@ cmd_regen() {
         warn "NPM not reachable at ${NPM_URL}"
         echo "  Upload manually or run:  $0 upload"
     fi
-
-    # Copy to share dir
-    if [[ -d "$(dirname "$SHARE_DIR")" ]]; then
-        mkdir -p "$SHARE_DIR"
-        cp "${CERT_DIR}/${CERT_FILE}" "${CERT_DIR}/${KEY_FILE}" "${SHARE_DIR}/"
-        log "Copied cert to ${SHARE_DIR}/"
-    fi
 }
 
 cmd_list() {
@@ -892,6 +888,7 @@ cmd_status() {
 }
 
 cmd_setup_cron() {
+    [[ -w /var/log/cert-manager.log ]] || sudo install -m 640 -o "$USER" -g "$(id -gn)" /dev/null /var/log/cert-manager.log
     local script_path="${SCRIPT_DIR}/cert-manager.sh"
     local cron_comment="# cert-manager: regenerate & upload SSL certs to NPM (1st of every month at 03:00)"
     local cron_line="0 3 1 * * ${script_path} regen >> /var/log/cert-manager.log 2>&1"
