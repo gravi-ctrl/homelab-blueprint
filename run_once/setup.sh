@@ -16,6 +16,7 @@
 #   • 11. Ensures ~/.local directory is owned by the invoking user
 #   • 12. Runs APT install/upgrade commands non‑interactively to suppress prompts
 #   • Installs Tailscale, enables IP forwarding, and joins tailnet using TS_AUTHKEY
+#   • 14. Installs mkcert root CA to /opt/certs with 644 permissions for system‑wide trust
 # ==============================================================================
 # 🛡️ SERVER BOOTSTRAP PROTOCOL
 # Run this after cloning the repo to ~/scripts on a fresh OS.
