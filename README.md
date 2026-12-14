@@ -9,7 +9,7 @@
 
 # 🛠️ Homelab Blueprint
 
-This is the automation engine behind my home server. It issues its own certificates, deploys its own updates, checks that they worked, rolls back when they didn't, and tells me about it on Telegram. If the machine dies, I can rebuild it from an offsite backup in about 27 minutes.
+This is the automation engine behind my home server. It issues its own certificates, deploys its own updates, checks that they worked, rolls back when they didn't, and tells me about it on Telegram. If the machine dies, I can rebuild it from an offsite backup.
 
 **Location on Server:** `~/scripts`
 
@@ -34,11 +34,11 @@ This is the automation engine behind my home server. It issues its own certifica
 
 **Alerts.** Every scheduled job runs through a small wrapper I wrote, `cron-guard.py`, so I get a Telegram message for almost everything. If a job crashes and spits out a huge log, I get a short summary on my phone and the full output is saved on the server.
 
-**Backups.** The server takes a snapshot of itself every day: scripts, crontabs, package lists and so on. Once a week it makes an encrypted archive (with `age`, post-quantum keys) of the whole stack and copies it offsite to Backblaze B2. The server only holds the public key, so it can encrypt backups but never decrypt them; each archive is verified by decrypting it with a one-time key that only exists in memory during the run. I tested a full restore on a wiped VM, pulling the archive from B2, and the machine was back online in about **27 minutes**: about 14 for the OS install and about 12 for the stack restore (see the runbook below).
+**Backups.** The server takes a snapshot of itself every day: scripts, crontabs, package lists and so on. Once a week it makes an encrypted archive (with `age`, post-quantum keys) of the whole stack and copies it offsite to Backblaze B2. The server only holds the public key, so it can encrypt backups but never decrypt them; each archive is verified by decrypting it with a one-time key that only exists in memory during the run. See the runbook below for the restore.
 
 **Docs drafted by an LLM from the code, then verified.** After I write or change a script, I run `doc-injector.py`. It asks an LLM what the script does and writes the answer into the script's header. At 5 AM the live dashboard picks those headers up, so the docs stay in sync with the code.
 
-**`oracle`**. My terminal AI assistant and diagnostics engine (Jarvis was overused, so `oracle` it is). It drafts commits, PR descriptions and changelogs from git history; diagnoses a container or systemd unit (`logs`) or any command that failed (`run`); runs the real linters before AI triage (`review`); turns plain English into one risk-classified command that I confirm before it runs (`do`); investigates problems with read-only commands that I approve one by one (`agent`); and does a deterministic health check with an optional AI briefing (`digest`). Recognized secrets, and every secret value from my `.env` files, are redacted before text is sent to Gemini (best effort).
+**`oracle`**. My terminal AI assistant (Jarvis was overused, so `oracle` it is). It drafts commits and PRs, diagnoses failing services, reviews code with real linters, and only runs commands I approve. Secrets are redacted before anything reaches Gemini (best effort).
 
 The result: the server mostly runs itself, and when something does go wrong, I usually hear about it before I'd have noticed.
 
@@ -57,9 +57,9 @@ Every commit and pull request across my repos gets checked before any code or co
 * **Security and supply chain:**
   * [Trivy](https://github.com/aquasecurity/trivy) scans for committed credentials, API keys and Dockerfile misconfigurations (`HIGH` and `CRITICAL`).
   * A weekly scan checks the published image (`ghcr.io/gravi-ctrl/wifi-robot:latest`) for newly reported vulnerabilities.
-* **Container images:** Merging a change to `wifi-robot/` builds the image and pushes it to GitHub Container Registry (`ghcr.io`). The weekly scan above keeps watching it.
+* **Container images:** Merging a change to `wifi-robot/` builds the image and pushes it to GitHub Container Registry (`ghcr.io`).
 * **Infrastructure as Code (Terraform):** The settings of my three GitHub repos (`homelab-blueprint`, `ctrl-s-master`, `server-docker-backup`) are managed with Terraform modules, and the state is stored in Backblaze B2 (S3-compatible). When I open a PR, a bot runs `terraform plan` and posts the result as a comment. When I merge to `main`, `terraform apply` runs automatically.
-* **GitOps deployment:** Merging a PR (usually a Renovate dependency update) is the whole release process. The server pulls `main` every 15 minutes with `gitops-deploy.sh` and redeploys only the stacks that changed and are already running, one at a time. Each one is checked after the update: container state, a crash-loop watch, and port and HTTP checks compared to what was healthy *before*. If a stack fails, it's rolled back to its last known good compose file and I get a Telegram alert.
+* **GitOps deployment:** Merging a PR (usually a Renovate update) is the whole release process. `gitops-deploy.sh` redeploys only the changed stacks that are already running, one at a time, and rolls back any that are less healthy than *before*.
 
 ---
 
@@ -67,7 +67,6 @@ Every commit and pull request across my repos gets checked before any code or co
 
 * **Design & Logic:** The workflows, recovery plans, and architecture are all mine. I broke things, figured out why, and fixed them, and this repo is what's left after all of that.
 * **Code & AI Pairing:** I wrote the main Bash automations by hand. I used AI to speed up the rest, mostly the Python scripts, and to clean up syntax and catch edge cases I missed.
-* **Sanity Checks:** Every change goes through GitHub Actions (ShellCheck, Ruff, Trivy, and Terraform format/validate) before it gets anywhere near production.
 
 ---
 
@@ -118,7 +117,7 @@ graph TD
 
 There are two ways to rebuild the server: a **Full Recovery** (restore the weekly `docker-stacks-DATE.tar.zst.age` archive, from a local copy or from Backblaze B2) or a **Fresh Start** (build everything from scratch).
 
-The full backup archive has everything needed to bring back the exact state:
+What gets restored, and from where:
 
 | Path | What | Restoration Note |
 |------|------|------------------|
@@ -139,18 +138,18 @@ The full backup archive has everything needed to bring back the exact state:
 
 ### Phase 1 — Bootstrap
 
-The bootstrap script is designed to handle both a **Full Recovery** (decrypts archive) and a **Fresh Start** (skips decryption, dynamically fetches repos).
+The bootstrap script handles system configuration, SSH setup and repository cloning. It covers both a **Full Recovery** (decrypts archive) and a **Fresh Start** (skips decryption, dynamically fetches repos).
 
 **1. Preparation:**
 Choose your scenario before running the script:
 
 *   **Option A: Full Recovery**
-    Have the backup's age private key (`AGE-SECRET-KEY-PQ-1…`) ready in your password manager. The script asks for it at a hidden prompt, keeps it in memory only, and never writes it to disk.
+    Have the backup's age private key (`AGE-SECRET-KEY-PQ-1…`) ready in the password manager. The script asks for it at a hidden prompt, keeps it in memory only, and never writes it to disk.
     Then pick where the archive comes from:
     *   **A1 (local):** place `docker-stacks-*.tar.zst.age` in `$HOME`.
     *   **A2 (offsite):** leave `$HOME` empty. The script offers to fetch the latest archive
         from Backblaze B2 and will ask for the **read-only** B2 key ID and application key. Both are typed at a hidden prompt and never written to disk.
-        * (The read-only B2 keyID and Application Key can be retrieved from my password manager)
+        * Both are in the password manager.
 
 *   **Option B: Fresh Start (No Backup)**
     Before executing the script, prepare `~/.ssh/` with:
@@ -169,18 +168,13 @@ For maximum security, verify the script's cryptographic hash before executing it
 
 2. **Retrieve the trusted hash:**
    Grab the SHA-256 hash of `bootstrap.sh`.
-   * (The SHA-256 Hash can be retrieved from my password manager)
+   * It's stored in the password manager.
 
-4. **Verify and execute:**
-   Replace `<hash>` below with your stored hash. If the checksum matches, the script runs immediately:
+3. **Verify and execute:**
+   Replace `<hash>` below with the stored hash. If the checksum matches, the script runs immediately:
    ```bash
    echo "<hash>  $HOME/bootstrap.sh" | sha256sum --check - && bash "$HOME/bootstrap.sh"
    ```
-
-> [!NOTE]
-> This script bootstraps your server by handling system configuration, SSH setup, and Git repository cloning. It offers two paths:
-> - **Full Recovery:** Decrypts and restores from a backup archive, either one already in `$HOME` or the latest one fetched from Backblaze B2.
-> - **Fresh Start:** Initializes clean repositories (requires your SSH private keys to be in `~/.ssh` before starting).
 
 <details>
 <summary><b>Fresh Start Only: Initialize .env files</b></summary>
@@ -225,7 +219,7 @@ sudo reboot
 > ```bash
 > for d in /opt/stacks/*/; do [ -f "${d}.env.example" ] && cp --update=none "${d}.env.example" "${d}.env"; done
 > ```
-> Fill in what you can from your password manager. Some secrets (e.g. OIDC client credentials) can only be obtained after spinning up their respective services first.
+> Fill in what you can from the password manager. Some secrets (e.g. OIDC client credentials) can only be obtained after spinning up their respective services first.
 
 </details>
 
@@ -247,9 +241,9 @@ find /opt/stacks -maxdepth 2 -name "compose.yml" -execdir docker compose up -d \
 > **The Ghost Watcher in Action:** As soon as you run `docker compose up -d`, the Ghost Watcher detects containers coming online, executes their internal readiness checks, runs their post-start scripts, sends a Telegram confirmation, and silently uninstalls itself from systemd.
 
 **3. Re-link the offsite backup:**
-The restore key used during bootstrap is read-only and was never saved on the server, so the rebuilt machine can't upload yet. Run the `rclone config create` command that `setup.sh` prints at the end, using the **upload** key from your password manager. Until you do this, weekly backups will not reach B2.
+The restore key used during bootstrap is read-only and was never saved on the server, so the rebuilt machine can't upload yet. Run the `rclone config create` command that `setup.sh` prints at the end, using the **upload** key from the password manager. Until you do this, weekly backups will not reach B2.
 
-The backup's private key is not needed here: weekly backups encrypt to the public key in `age-recipients.txt`, which came back with the repo. Keep the private key in your password manager only.
+The backup's private key is not needed here: weekly backups encrypt to the public key in `age-recipients.txt`, which came back with the repo. Keep the private key in the password manager only.
 
 ---
 
