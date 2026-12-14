@@ -9,6 +9,8 @@
 #     The script warns on startup if one of these matches nothing (stale).
 #   - No leading /  = global pattern, matched anywhere in the tree.
 #   - Wildcards follow tar rules: * also matches across /.
+#   - Use real paths only, never a path through a symlink (it silently won't match).
+#   - $HOME/ at the start of a line expands to the script owner's home.
 #
 # NOTES
 #   - Script aborts if fewer than 10 entries remain (guards against a truncated
@@ -109,12 +111,12 @@ Crash Reports
 /opt/stacks/syncthing/config/index-v2
 
 # ── ctrl_s_master
-/home/alice/ctrl_s_master/_logs
-/home/alice/ctrl_s_master/status.json
-/home/alice/ctrl_s_master/status_dashboard.md
-/home/alice/ctrl_s_master/vaults.hc
+$HOME/ctrl_s_master/_logs
+$HOME/ctrl_s_master/status.json
+$HOME/ctrl_s_master/status_dashboard.md
+$HOME/ctrl_s_master/vaults.hc
 
 # ── scripts ──
-/home/alice/scripts/status
-/home/alice/scripts/logs
-/home/alice/scripts/state
+$HOME/scripts/status
+$HOME/scripts/logs
+$HOME/scripts/state

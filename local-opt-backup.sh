@@ -108,6 +108,7 @@ clean_excludes() {
     sed -E \
         -e 's/[[:space:]]+#.*$//' \
         -e 's/^[[:space:]]+//; s/[[:space:]]+$//' \
+        -e "s|^\\\$HOME/|$HOME/|" \
         -e '/^#/d; /^$/d' \
         "$EXCLUDE_FILE"
 }
@@ -437,6 +438,8 @@ STACKS_DIR="${STACKS_DIR#/}"; STACKS_DIR="${STACKS_DIR%/}"
 CTRL_DIR="${CTRL_DIR#/}"; CTRL_DIR="${CTRL_DIR%/}"
 USER_HOME="${USER_HOME#/}"; USER_HOME="${USER_HOME%/}"
 
+# Use real paths only, never a path through a symlink
+# It saves only the link, not the contents
 BACKUP_PATHS=(
     "$STACKS_DIR"
     "$CTRL_DIR"
