@@ -1,6 +1,6 @@
 #!/bin/bash
 # @DESCRIPTION: Backs up Docker stacks, `~/scripts`, `~/ctrl_s_master`, `~/.ssh`, /etc/ssh, var/lib/tailscale, and $HOME/.local/share/mkcert to an age-encrypted tar.zst archive
-# @USES_ENV: BACKUP_DIR, STACKS_DIR, AGE_RECIPIENTS, KUMA_HC_URL, CTRL_DIR, OFFSITE_BACKUP_TARGET, OFFSITE_KEEP_DAYS, OFFSITE_MIN_COPIES, TELEGRAM_DANTE_BOT_TOKEN, TELEGRAM_CHAT_ID
+# @USES_ENV: BACKUP_DIR, STACKS_DIR, AGE_RECIPIENTS, KUMA_HC_URL, CTRL_DIR, OFFSITE_BACKUP_TARGET, OFFSITE_KEEP_DAYS, OFFSITE_MIN_COPIES, TELEGRAM_DANTE_BOT_TOKEN, TELEGRAM_CHAT_ID, HOME_DIR
 # @CAPABILITIES:
 #   • Creates a single, age‑encrypted archive of Docker stacks, user scripts, SSH keys, and system configs for secure off‑site storage.
 #   • Encrypts to public recipients only; the backup's private key never lives on the server.
@@ -17,11 +17,12 @@
 #   • Restores previously‑running Docker stacks if the backup aborts after stopping them.
 #   • Alerts via Telegram when offsite sync is skipped or fails, preserving the local backup.
 #   • Sends a Telegram warning if containers stay unhealthy after backup completes.
-#   • Ensures the running‑stacks directory is owned by the script user so recovery can delete it
+#   • Ensures the running‑stacks directory is owned by the backup user so recovery can delete it
 #   • Verifies the decrypted archive includes every configured backup path, aborting on missing items
 #   • Continues backup even if rclone listremotes fails, preventing premature abort
 #   • Requires a non‑empty exclude file, aborts if missing or too small, and warns on stale patterns.
 #   • Logs a critical error and keeps the rescue timer armed when Docker is unavailable during cleanup.
+#   • Requires a non‑empty HOME_DIR env var; aborts if missing or not a directory
 # ==============================================================================
 # RESTORE (manual, without bootstrap.sh):
 #   1. Stop Docker:         sudo systemctl stop docker
@@ -75,12 +76,10 @@ if [ -t 0 ]; then
     fi
 fi
 
-# 1. Find script owner
-SCRIPT_OWNER=$(stat -c '%U' "${BASH_SOURCE[0]}")
-# 2. Get that owner's home directory
-USER_HOME=$(getent passwd "$SCRIPT_OWNER" | cut -d: -f6)
-# 3. Force SystemD processes to inherit the correct home directory
-export HOME="$USER_HOME"
+# Same source of truth as HOME_DIR in .env
+BACKUP_USER=$(stat -L -c '%U' /opt/rabbit-hole)
+[[ -d "${HOME_DIR:-}" ]] || { echo "❌ HOME_DIR is missing or not a directory"; exit 1; }
+export HOME="$HOME_DIR"   # rclone config and $HOME excludes need this
 
 LOCKFILE="/tmp/local-opt-backup.lock"
 DATE=$(date +%F)
@@ -235,7 +234,7 @@ mkdir -p "$BACKUP_DIR"
 mkdir -p "$(dirname "$RUNNING_STACKS_FILE")"
 
 # So `local-opt-backup-recover.sh` can delete the stacks file as user
-chown "$SCRIPT_OWNER": "$(dirname "$RUNNING_STACKS_FILE")"
+chown "$BACKUP_USER": "$(dirname "$RUNNING_STACKS_FILE")"
 
 # --- FUNCTIONS ---
 # HEARTBEAT FUNCTION
@@ -402,7 +401,7 @@ done
 echo "Captured $(wc -l < "$RUNNING_STACKS_FILE") running stack(s)."
 
 # Write backup UID/GID metadata
-echo "$(id -u "$SCRIPT_OWNER"):$(id -g "$SCRIPT_OWNER")" > /tmp/backup-uid.txt
+echo "$(id -u "$BACKUP_USER"):$(id -g "$BACKUP_USER")" > /tmp/backup-uid.txt
 
 # Arm the rescue timer BEFORE anything is stopped
 systemctl stop docker-backup-rescue.timer docker-backup-rescue.service 2>/dev/null || true
@@ -436,16 +435,16 @@ echo "Creating backup (ZSTD)..."
 # Strip both the leading and trailing slashes for exact tar matching
 STACKS_DIR="${STACKS_DIR#/}"; STACKS_DIR="${STACKS_DIR%/}"
 CTRL_DIR="${CTRL_DIR#/}"; CTRL_DIR="${CTRL_DIR%/}"
-USER_HOME="${USER_HOME#/}"; USER_HOME="${USER_HOME%/}"
+HOME_DIR="${HOME_DIR#/}"; HOME_DIR="${HOME_DIR%/}"
 
 # Use real paths only, never a path through a symlink
 # It saves only the link, not the contents
 BACKUP_PATHS=(
     "$STACKS_DIR"
     "$CTRL_DIR"
-    "$USER_HOME/scripts"
-    "$USER_HOME/.ssh"
-    "$USER_HOME/.local/share/mkcert"
+    "$HOME_DIR/scripts"
+    "$HOME_DIR/.ssh"
+    "$HOME_DIR/.local/share/mkcert"
     "etc/ssh"
     "var/lib/tailscale"
     "tmp/backup-uid.txt"
