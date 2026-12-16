@@ -2,7 +2,7 @@
 
 # @DESCRIPTION: Auto-configures containers once they are manually started
 # @FREQUENCY: Run Once (triggered by `setup.sh`)
-# @USES_ENV: TELEGRAM_DANTE_BOT_TOKEN, TELEGRAM_CHAT_ID, WATCHER_TASKS
+# @USES_ENV: TELEGRAM_DANTE_BOT_TOKEN, TELEGRAM_CHAT_ID, WATCHER_TASKS, STACKS_DIR
 # @CAPABILITIES:
 #   • Auto‑configures services after manual container start, eliminating manual post‑restore steps.
 #   • Tracks task completion in a state file to avoid redundant runs and save resources.
@@ -13,6 +13,7 @@
 
 [[ -f /opt/rabbit-hole/.env ]] || { echo ".env not found at /opt/rabbit-hole" >&2; exit 1; }
 source /opt/rabbit-hole/.env
+: "${STACKS_DIR:?STACKS_DIR is not set in /opt/rabbit-hole/.env}"
 
 STATE_FILE="/opt/rabbit-hole/.ghost_watcher_state"
 touch "$STATE_FILE"
@@ -57,8 +58,12 @@ check_pihole() {
 
 # 🔹 TASK: NEXTCLOUD
 task_nextcloud() {
-    sudo -u "$(stat -L -c '%U' /opt/rabbit-hole)" /opt/stacks/nextcloud/scripts/nextcloud_post-restore_fix.sh || return 1
-    /opt/stacks/nextcloud/scripts/nextcloud-dynamic-watch.sh || return 1
+    local owner scripts="$STACKS_DIR/nextcloud/scripts"
+    owner=$(stat -L -c '%U' /opt/rabbit-hole) || return 1
+
+    # sudo resets the environment, so pass STACKS_DIR explicitly
+    sudo -u "$owner" env STACKS_DIR="$STACKS_DIR" "$scripts/nextcloud_post-restore_fix.sh" || return 1
+    STACKS_DIR="$STACKS_DIR" "$scripts/nextcloud-dynamic-watch.sh" || return 1
 
     send_telegram "🔧 setup.sh's Post-Restore Watcher: Nextcloud
 ━━━━━━━━━━━━━━━
@@ -89,12 +94,12 @@ If you need to initialize a new CA and regenerate your local certificates:
 # 🔹 TASK: PIHOLE
 task_pihole() {
     local rc=0 result
-    /opt/stacks/pihole/scripts/pihole_teleporter.sh restore "$container" || rc=$?
+    "$STACKS_DIR/pihole/scripts/pihole_teleporter.sh" restore "$container" || rc=$?
 
     case "$rc" in
         0) result="✅ Lists, groups and settings restored from the Teleporter zip; gravity rebuilt" ;;
         2) result="⚠️ No Teleporter zip found in etc-pihole, Pi-hole is on default lists and settings" ;;
-        *) result="🚨 Teleporter restore FAILED (journalctl -u container-watcher). Re-run manually: /opt/stacks/pihole/scripts/pihole_teleporter.sh restore" ;;
+        *) result="🚨 Teleporter restore FAILED (journalctl -u container-watcher). Re-run manually: $STACKS_DIR/pihole/scripts/pihole_teleporter.sh restore" ;;
     esac
 
     send_telegram "🔧 setup.sh's Post-Restore Watcher: Pi-hole
