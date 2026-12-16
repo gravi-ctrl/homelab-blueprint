@@ -252,7 +252,7 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
       <span class="brand-mark">Homelab</span>
       <h1>Automation Dashboard</h1>
     </div>
-    <div class="meta-line">Generated 2026-12-16 03:21 EET</div>
+    <div class="meta-line">Generated 2026-12-16 03:49 EET</div>
   </div>
 
   <div class="stats" id="stats"></div>
@@ -3864,9 +3864,11 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
       "tier_order": 2
     },
     {
-      "command": "cron-guard --mode fail \"Nextcloud CalCard Backup\" \"/opt/stacks/nextcloud/scripts/calcard-backup.sh\"",
+      "command": "cron-guard --mode fail \"Nextcloud CalCard Backup\" \"$STACKS_DIR/nextcloud/scripts/calcard-backup.sh\"",
       "day_conditional": null,
-      "env": [],
+      "env": [
+        "STACKS_DIR"
+      ],
       "full_comment": "Export Nextcloud Calendars (.ics) and Contacts (.vcf)",
       "has_wrapper": true,
       "heat_slots": [
@@ -3952,9 +3954,11 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
       "tier_order": 2
     },
     {
-      "command": "cron-guard --mode fail \"Pi-hole teleporter backup & gravity rebuild\" \"/opt/stacks/pihole/scripts/pihole_teleporter.sh backup\"",
+      "command": "cron-guard --mode fail \"Pi-hole teleporter backup & gravity rebuild\" \"$STACKS_DIR/pihole/scripts/pihole_teleporter.sh backup\"",
       "day_conditional": null,
-      "env": [],
+      "env": [
+        "STACKS_DIR"
+      ],
       "full_comment": "Creates a backup zip for Pi-hole lists and runs pihole -g to refresh gravity lists.",
       "has_wrapper": true,
       "heat_slots": [
