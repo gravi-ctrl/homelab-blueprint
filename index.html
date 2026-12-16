@@ -252,7 +252,7 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
       <span class="brand-mark">Homelab</span>
       <h1>Automation Dashboard</h1>
     </div>
-    <div class="meta-line">Generated 2026-12-14 20:24 EET</div>
+    <div class="meta-line">Generated 2026-12-16 03:21 EET</div>
   </div>
 
   <div class="stats" id="stats"></div>
@@ -4555,6 +4555,7 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
     {
       "env_used": [
         "backup-scripts-git.sh",
+        "container-watcher.sh",
         "crontab",
         "generate-dashboards.sh",
         "gitops-deploy.sh",
@@ -4564,6 +4565,7 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
       "name": "STACKS_DIR",
       "script_used": [
         "backup-scripts-git.sh",
+        "container-watcher.sh",
         "generate-dashboards.sh",
         "gitops-deploy.sh",
         "local-opt-backup.sh"
@@ -5168,7 +5170,8 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
       "env": [
         "TELEGRAM_DANTE_BOT_TOKEN",
         "TELEGRAM_CHAT_ID",
-        "WATCHER_TASKS"
+        "WATCHER_TASKS",
+        "STACKS_DIR"
       ],
       "freq": "Run Once (triggered by `setup.sh`)",
       "freq_source": "header",
