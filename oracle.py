@@ -117,7 +117,7 @@ def load_extra_env_files():
     seen = {ENV_PATH}
     for pat in (x.strip() for x in os.environ.get("ORACLE_ENV_GLOB", "").split(",")):
         if not pat: continue
-        files = [Path(f) for f in sorted(glob.glob(os.path.expanduser(pat)))]
+        files = [Path(f) for f in sorted(glob.glob(os.path.expanduser(os.path.expandvars(pat))))]
         if not files:
             print(f"⚠️  oracle: ORACLE_ENV_GLOB pattern matched no files: {pat}", file=sys.stderr)
         for f in files:
