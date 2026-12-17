@@ -35,9 +35,6 @@ typeset -ga WELCOME_SHORTCUTS=(
   "Ctrl+Space|Execute suggestion"
   "↑ / ↓|Prefix history"
   "Ctrl+Bksp|Delete word"
-  "|── nano ──"
-  "Alt+N|Line numbers"
-  "Alt+M|Mouse"
 )
 
 # =============================================================================
