@@ -6,8 +6,8 @@ A Python bot that runs server commands via Telegram. Commands are defined entire
 
 1. On startup, the bot reads every `CMD_`-prefixed variable from `.env`
 2. Each one becomes a Telegram `/command` (e.g. `CMD_backup` → `/backup`)
-3. When triggered, it runs the shell command and replies with the output
-   * **Optional Muting:** If `MUTE_<COMMAND>="true"` is set in `.env`, the bot will only show a short success confirmation instead of dumping the raw logs. Useful for scripts that already handle their own notifications.
+3. When triggered, it runs the command and replies with the output
+   * **Optional Muting:** If `MUTE_<COMMAND>="true"` is set in `.env`, a successful run only shows a short confirmation instead of the raw logs. Failures still show the output. Useful for scripts that already handle their own notifications.
 4. If output exceeds 4000 characters, it sends a `.txt` log file instead
 5. Only `TELEGRAM_CHAT_ID` can execute commands — all others are silently ignored
 
@@ -17,8 +17,13 @@ A Python bot that runs server commands via Telegram. Commands are defined entire
 * **Non-blocking:** commands run asynchronously and updates are handled concurrently, so a slow command never blocks the others (e.g. `/health` still answers while `/deploy` runs).
 * **No double runs:** triggering a command that is already running replies "already running" instead of starting a second copy.
 * **Token isolation:** `TELEGRAM_VERGIL_BOT_TOKEN` is removed from the environment passed to the scripts you run. All other `.env` variables are still inherited.
+* **Arguments:** words typed after a command are ignored unless `ARGS_<COMMAND>="true"` is set. With it, `/pause 10` appends `10` to the command in `CMD_pause`. Scripts that accept arguments should validate them.
+
+The `<COMMAND>` part of `ARGS_` and `TIMEOUT_` must be uppercase (e.g. `TIMEOUT_DEPLOY`).
 
 ## Installation
+
+The service runs the bot with `/opt/venv/bin/python3`, so that virtual environment must exist.
 
 ### 1. Install Dependencies
 ```bash
@@ -36,42 +41,48 @@ Add commands using the `CMD_` prefix:
 TELEGRAM_VERGIL_BOT_TOKEN=your-token
 TELEGRAM_CHAT_ID=your-telegram-id
 
-CMD_backup="bash ~/scripts/backup.sh"
-TIMEOUT_backup="1800"
+CMD_backup="bash /home/user/scripts/backup.sh"
+TIMEOUT_BACKUP="1800"
 CMD_ping="ping -c 3 google.com"
 MUTE_ping="true"
+CMD_pause="/home/user/scripts/pihole-toggle.sh pause"
+ARGS_PAUSE="true"
 
 # Optional: default timeout for all commands, in seconds (600 if unset)
 VERGIL_TIMEOUT="600"
 ```
 
+Commands run without a shell, so `~`, `$VARS`, pipes and redirects are not interpreted. Use full paths, or wrap the command in `bash -c '...'`.
+
 ### 3. Install & Start
 ```bash
-python3 vergil.py --install
+/opt/venv/bin/python3 vergil.py --install
 ```
 
-The script self-installs as a systemd service (`tg-vergil`) on first run, enables it, and exits. From that point it runs automatically on boot.
+This installs a systemd service (`tg-vergil`), enables and starts it, then exits. From that point it runs automatically on boot.
 
 You should see:
 ```
 Installing tg-vergil service...
-✅ Service installed and started.
+✅ Service installed and started as user: <user>
    Verify: sudo journalctl -u tg-vergil.service -f
 ```
 
 ## Testing & Debugging
 
-If you want to test new commands, view real-time console logs, or troubleshoot errors, you can easily run the bot in the foreground.
+To test new commands, view console logs or troubleshoot errors, run the bot in the foreground. Stop the service first, as two copies polling with the same token will conflict.
 
-**Run the bot interactively:**
 ```bash
-python3 vergil.py
+sudo systemctl stop tg-vergil
+/opt/venv/bin/python3 vergil.py
 ```
-*You will see the bot register your `.env` commands and confirm it is running in the foreground. Any errors or print statements will output directly to your terminal.*
+*The bot registers your `.env` commands and confirms it is running in the foreground. Errors and print statements go directly to your terminal.*
+
+When you're done, press Ctrl+C and start the service again with `sudo systemctl start tg-vergil`.
 
 ## Adding New Commands
 
-1. Edit `.env` and add a new `CMD_` line (plus an optional `MUTE_` line to silence success logs, or a `TIMEOUT_` line for long-running commands)
+1. Edit `.env` and add a new `CMD_` line. Optionally add `MUTE_` to silence success logs, `TIMEOUT_` for long-running commands, or `ARGS_` to accept input
 2. Restart: `sudo systemctl restart tg-vergil`
 
 That's it — the new `/command` is live.
