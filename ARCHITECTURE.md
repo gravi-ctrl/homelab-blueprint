@@ -37,7 +37,7 @@ If I ever do that rename, only search for the exact text `/opt/rabbit-hole`. Nev
 "dns": ["${SERVER_IP}", "8.8.8.8", "1.1.1.1"],
 ```
 
-My domain is private and only my Unbound resolver can answer for it. Containers (Nextcloud, n8n) look it up to log in through Pocket ID. If Docker DNS or OIDC acts up, check this order first. [What happened when I got it wrong](./docs/incidents/2026-06-OIDC-broken-on-dns-change).
+My domain is private and only my Unbound resolver can answer for it. Containers (Nextcloud, n8n) look it up to log in through Pocket ID. If Docker DNS or OIDC acts up, check this order first. [What happened when I got it wrong](./docs/incidents/2026-06-OIDC-broken-on-dns-change.md).
 
 ### Lock a repo before changing it
 
