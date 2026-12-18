@@ -53,7 +53,7 @@ Environment (.env or shell):
   GITOPS_GRACE    seconds to wait before deploying, cancellable with gitops-hold (default 0)
   WAIT_TIMEOUT    seconds 'compose up --wait' may take (default 300)
   SOAK_SECONDS    crash-loop watch time after ready (default 30)
-  PROBE_TIMEOUT   seconds for port/HTTP/URL checks after an update (default 120)
+  PROBE_TIMEOUT   seconds for port/HTTP/URL checks after an update (default 300)
 EOF
 }
 
@@ -77,7 +77,7 @@ REASON_FILE="${STATE_DIR}/last_reason"
 # Tunables (override from the environment if a stack needs longer)
 WAIT_TIMEOUT="${WAIT_TIMEOUT:-300}"      # seconds `docker compose up --wait` may take
 SOAK_SECONDS="${SOAK_SECONDS:-30}"       # watch for crash-loops this long after it reports ready
-PROBE_TIMEOUT="${PROBE_TIMEOUT:-120}"    # seconds a service gets to start listening / answer HTTP / answer its URL after an update
+PROBE_TIMEOUT="${PROBE_TIMEOUT:-300}"    # seconds a service gets to start listening / answer HTTP / answer its URL after an update
 
 ROLLBACK_OFF_RE='deploy\.rollback["'"'"']?[=:] *["'"'"']?false'
 
