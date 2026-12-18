@@ -12,10 +12,10 @@ It impacted all containers using OIDC, and they are... a lot. No major issues in
 
 ## Timeline
 1. Trying to access Nextcloud through OIDC led to a "DNS error page".
-2. Confirming that it's not an invidividual issue with just Nextcloud by accessing every container that uses OIDC and, confirmed that it wasn't an issue wit one container.
+2. Confirming that it's not an invidividual issue with just Nextcloud by accessing every container that uses OIDC and, confirmed that it wasn't an issue with one container.
 3. This led to confirm that the issue was neither in the affected containers, nor Pocket ID itself, but how the containers reach each other. Something broke in how containers reach each other.
 4. The turning point was me connecting the dots that I did a recent "harmless" change in the order of the DNS during `setup.sh`
-5. Once it was confirmed that this was the root cause, a simpple fix was implemented to update the order in `daemon.json`, and add an entire bullet point in `ARCHITECTURE.md` (see point 2).
+5. Once it was confirmed that this was the root cause, a simple fix was implemented to update the order in `daemon.json`, and add an entire bullet point in `ARCHITECTURE.md` (see point 2).
 6. After the fix was implemented, OIDC worked again in all containers.
 
 ## Root cause
