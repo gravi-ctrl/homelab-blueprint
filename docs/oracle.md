@@ -1,6 +1,6 @@
 # `oracle`: terminal AI help
 
-`oracle` is my terminal assistant, built on Google Gemini. It does one-off questions, piped input, git writing (commits, PRs, changelogs), container and service diagnosis, code review, command generation, read-only investigations and host health checks, all without leaving the shell. The README lists the commands. This section is about the rules that keep it safe to run on the server.
+`oracle` is my terminal assistant, built on Google Gemini. It does one-off questions, piped input, git writing (commits, PRs, changelogs), container and service diagnosis, code review, command generation, read-only investigations and host health checks, all without leaving the shell. Its script header lists the commands. This section is about the rules that keep it safe to run on the server.
 
 ### Secrets are scrubbed before anything is sent
 
