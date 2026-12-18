@@ -59,9 +59,11 @@ _welcome_health() {
   # Clean exits (code 0) are treated as intentional, e.g. one-shot jobs.
   if (( $+commands[docker] )); then
     local -a dk=(docker)
-    (( $+commands[timeout] )) && dk=(timeout 3 docker)
-    local out line name st up=0
-    if out=$("${dk[@]}" ps -a --format $'{{.Names}}\t{{.Status}}' 2>/dev/null); then
+    (( $+commands[timeout] )) && dk=(timeout 8 docker)
+    local out line name st rc up=0
+    out=$("${dk[@]}" ps -a --format $'{{.Names}}\t{{.Status}}' 2>/dev/null)
+    rc=$?
+    if (( rc == 0 )); then
       for line in "${(@f)out}"; do
         [[ -n $line ]] || continue
         name=${line%%$'\t'*}
@@ -76,6 +78,9 @@ _welcome_health() {
         esac
       done
       _WH_INFO+=("$up container$( (( up == 1 )) || print -n s ) up")
+    elif (( rc == 124 )); then
+      # timed out: daemon is alive but busy (typically right after boot)
+      _WH_INFO+=("docker is busy (still starting?)")
     else
       _WH_ISSUES+=("docker is not responding")
     fi
