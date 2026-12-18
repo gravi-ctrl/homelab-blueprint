@@ -34,15 +34,15 @@ This is the automation engine behind my home server. It issues its own certifica
 
 **Alerts.** Every scheduled job runs through a small wrapper I wrote, `cron-guard.py`, so I get a Telegram message for almost everything. If a job crashes and spits out a huge log, I get a short summary on my phone and the full output is saved on the server.
 
-**Backups.** The server takes a snapshot of itself every day: scripts, crontabs, package lists and so on. Once a week it makes an encrypted archive (with `age`, post-quantum keys) of the whole stack and copies it offsite to Backblaze B2. The server only holds the public key, so it can encrypt backups but never decrypt them; each archive is verified by decrypting it with a one-time key that only exists in memory during the run. See the runbook below for the restore.
+**Backups.** The server takes a snapshot of itself every day: scripts, crontabs, package lists and so on. Once a week it makes an encrypted archive (with `age`, post-quantum keys) of the whole stack and copies it offsite to Backblaze B2. The server only holds the public key, so it can encrypt backups but never decrypt them; each archive is verified by decrypting it with a one-time key that only exists in memory during the run. Docker is stopped while the archive is made: I get a Telegram warning first, and a rescue timer brings everything back up if the script dies. See the runbook below for the restore.
 
 **Docs drafted by an LLM from the code, then verified.** After I write or change a script, I run `doc-injector.py`. It asks an LLM what the script does and writes the answer into the script's header. At 5 AM the live dashboard picks those headers up, so the docs stay in sync with the code.
 
-**`oracle`**. My terminal AI assistant (Jarvis was overused, so `oracle` it is). It drafts commits and PRs, diagnoses failing services, reviews code with real linters, and only runs commands I approve. Secrets are redacted before anything reaches Gemini (best effort).
+**`oracle`**. My terminal AI assistant (Jarvis was overused, so `oracle` it is). It drafts commits and PRs, diagnoses failing services, reviews code with real linters, and asks me before running anything that changes the system. Its agent mode is limited to a read-only command allowlist. Secrets are redacted before anything reaches Gemini (best effort).
 
 The result: the server mostly runs itself, and when something does go wrong, I usually hear about it before I'd have noticed.
 
-> To see why the fixed paths, ownership rules and script dependencies are set up the way they are, read [`ARCHITECTURE.md`](./ARCHITECTURE.md).
+> **Docs:** [`ARCHITECTURE.md`](./ARCHITECTURE.md) has the map and the rules that span several scripts (fixed paths, ownership, locking). Each subsystem has its own page in `docs/`: [deploys](./docs/deploys.md), [recovery](./docs/recovery.md), [cron and alerts](./docs/cron-and-alerts.md), [repos and CI](./docs/repos-and-ci.md), [oracle](./docs/oracle.md) and [doc-injector](./docs/doc-injector.md).
 
 ---
 
@@ -83,7 +83,7 @@ flowchart LR
     V -->|failed| RB["Rollback to last known good + Telegram alert"]
 ```
 Renovate automerges Docker digest and patch updates inside a daily window once all required checks pass. Anything stateful (Nextcloud, databases, n8n, Pocket ID, uptime-kuma, romm) is never automerged and always waits for me.
-`main` is protected in every repo (a PR and passing checks are required), and no script ever pushes to it. Anything the server generates goes to its own side branch: dashboards to `pages`, system snapshots to `snapshots`. If something on the server changes without going through a PR, it shows up in a daily drift report instead of being committed quietly. The reasoning is in [`ARCHITECTURE.md`](./ARCHITECTURE.md) §16–19.
+`main` is protected in these three repos (a PR and passing checks are required), and no server script pushes to it. Anything the server generates goes to its own side branch: dashboards to `pages`, system snapshots to `snapshots`. If something on the server changes without going through a PR, it shows up in a daily drift report instead of being committed quietly. The reasoning is in [`ARCHITECTURE.md`](./ARCHITECTURE.md) and [`docs/repos-and-ci.md`](./docs/repos-and-ci.md).
 
 ---
 
@@ -115,7 +115,7 @@ graph TD
     style C fill:#1f242b,stroke:#3081f7
 ```
 
-There are two ways to rebuild the server: a **Full Recovery** (restore the weekly `docker-stacks-DATE.tar.zst.age` archive, from a local copy or from Backblaze B2) or a **Fresh Start** (build everything from scratch).
+There are two ways to rebuild the server: a **Full Recovery** (restore the weekly `docker-stacks-DATE.tar.zst.age` archive, from a local copy or from Backblaze B2) or a **Fresh Start** (build everything from scratch). What each script does, step by step, is in [`docs/recovery.md`](./docs/recovery.md).
 
 What gets restored, and from where:
 
@@ -127,7 +127,7 @@ What gets restored, and from where:
 | `~/.ssh` | Deploy keys & authorized_keys | Restored via tarball (Full) or pre-flight checklist (Fresh) |
 | `/etc/ssh` | Host keys & custom daemon configs | Restored via tarball (Full) or `setup.sh` drop-in (Fresh) |
 | `~/.local/share/mkcert` | Local CA for SSL | Restored via tarball (Full) or recreated on Fresh |
-| `/var/lib/tailscale` | Tailscale node identity & keys | Restored via tarball (Full): same machine name and Tailscale IP, no re-login. On Fresh, run `sudo tailscale up` and log in again |
+| `/var/lib/tailscale` | Tailscale node identity & keys | Restored via tarball (Full): same machine name and Tailscale IP, no re-login. On Fresh, `setup.sh` joins automatically if `TS_AUTHKEY` is set; otherwise run `sudo tailscale up` and log in again |
 > [!WARNING]
 > Restoring `/var/lib/tailscale` brings back the server's Tailscale identity. Make sure the old machine is offline first, since two machines can't share one identity.
 
@@ -148,7 +148,7 @@ Choose your scenario before running the script:
     Then pick where the archive comes from:
     *   **A1 (local):** place `docker-stacks-*.tar.zst.age` in `$HOME`.
     *   **A2 (offsite):** leave `$HOME` empty. The script offers to fetch the latest archive
-        from Backblaze B2 and will ask for the **read-only** B2 key ID and application key. Both are typed at a hidden prompt and never written to disk.
+        from Backblaze B2 and will ask for the **read-only** B2 key ID and application key. The application key is typed at a hidden prompt (the key ID is visible as you type it), and neither is written to disk.
         * Both are in the password manager.
 
 *   **Option B: Fresh Start (No Backup)**
@@ -241,7 +241,7 @@ find /opt/stacks -maxdepth 2 -name "compose.yml" -execdir docker compose up -d \
 > **The Ghost Watcher in Action:** As soon as you run `docker compose up -d`, the Ghost Watcher detects containers coming online, executes their internal readiness checks, runs their post-start scripts, sends a Telegram confirmation, and silently uninstalls itself from systemd.
 
 **3. Re-link the offsite backup:**
-The restore key used during bootstrap is read-only and was never saved on the server, so the rebuilt machine can't upload yet. Run the `rclone config create` command that `setup.sh` prints at the end, using the **upload** key from the password manager. Until you do this, weekly backups will not reach B2.
+The restore key used during bootstrap is read-only and was never saved on the server, so the rebuilt machine can't upload yet. Run the `rclone config create` command that `setup.sh` prints at the end, using the **upload** key from the password manager. Until you do this, weekly backups will not reach B2. `setup.sh` prints a Borgmatic key-import step in the same list.
 
 The backup's private key is not needed here: weekly backups encrypt to the public key in `age-recipients.txt`, which came back with the repo. Keep the private key in the password manager only.
 
