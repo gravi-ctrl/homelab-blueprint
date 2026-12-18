@@ -9,7 +9,7 @@ How the pieces fit, and the rules that span more than one of them. The [README](
 | Subsystem | Main scripts | Read |
 |---|---|---|
 | Deploys | `gitops-deploy.sh` | [deploys](./docs/deploys.md) |
-| Backup, restore, fresh start | `local-opt-backup.sh`, `bootstrap.sh`, `git-perms.sh` | [recovery](./docs/recovery.md) |
+| Backup, restore, fresh start | `local-opt-backup.sh`, `bootstrap.sh`, `setup.sh`, `firewall-rules.sh`, `container-watcher.sh`, `git-perms.sh` | [recovery](./docs/recovery.md) |
 | Cron and alerts | `cron-guard.py` | [cron-and-alerts](./docs/cron-and-alerts.md) |
 | Repos, generated files, CI, Terraform | `backup-scripts-git.sh`, `generate-dashboards.sh` | [repos-and-ci](./docs/repos-and-ci.md) |
 | Terminal assistant | `oracle.py` | [oracle](./docs/oracle.md) |
@@ -37,7 +37,7 @@ If I ever do that rename, only search for the exact text `/opt/rabbit-hole`. Nev
 "dns": ["${SERVER_IP}", "8.8.8.8", "1.1.1.1"],
 ```
 
-My domain is private and only my Unbound resolver can answer for it. Containers (Nextcloud, n8n) look it up to log in through Pocket ID. If Docker DNS or OIDC acts up, check this order first. [What happened when I got it wrong](./docs/incidents/2026-06-OIDC-broken-on-dns-change.md).
+`setup.sh` writes this into `daemon.json`. My domain is private and only my Unbound resolver can answer for it. Containers (Nextcloud, n8n) look it up to log in through Pocket ID. If Docker DNS or OIDC acts up, check this order first. [What happened when I got it wrong](./docs/incidents/2026-06-OIDC-broken-on-dns-change.md).
 
 ### Lock a repo before changing it
 
