@@ -122,6 +122,10 @@ bindkey "^[[OB" down-line-or-beginning-search
 # 5. EXTERNAL TOOLS & ALIASES
 # ==============================================================================
 
+# gitops-hold-ctl aliases
+alias gitops-hold='/opt/rabbit-hole/gitops-hold-ctl.sh'
+alias gitops-resume='/opt/rabbit-hole/gitops-hold-ctl.sh off'
+
 # cert-manager
 alias cert='/opt/rabbit-hole/cert-manager/cert-manager.sh'
 
