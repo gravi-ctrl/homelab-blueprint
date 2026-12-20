@@ -389,6 +389,17 @@ if [ -z "${BACKUP_MANUAL:-}" ] && [ ! -t 0 ]; then
     sleep 300
 fi
 
+# Wait for a running GitOps deploy (it holds sync.lock) before taking Docker down.
+# Kept for the rest of the run, so git-auto-sync stays out of the stacks while they are archived.
+SYNC_LOCK="${STACKS_DIR}/.git/sync.lock"
+if [ -e "$SYNC_LOCK" ]; then
+    exec 8>>"$SYNC_LOCK"
+    if ! flock -w 1200 8; then
+        tg_warn "⚠️ $(hostname): backup aborted, a GitOps deploy held the stacks lock for 20 min."
+        exit 1
+    fi
+fi
+
 # Snapshot running stacks before shutdown
 : > "$RUNNING_STACKS_FILE"
 for stack_dir in "$STACKS_DIR"/*/; do
