@@ -9,8 +9,13 @@
 
 # gitops-hold-ctl.sh  [minutes | off]
 HOLD=/tmp/gitops_hold
-case "${1:-60}" in
+arg="${1:-60}"
+case "$arg" in
   off) rm -f "$HOLD"; echo "▶️ GitOps resumed" ;;
-  *[!0-9]*) echo "usage: /hold [minutes]"; exit 2 ;;
-  *) echo $(( $(date +%s) + $1 * 60 )) > "$HOLD"; echo "⏸️ GitOps held for $1 min" ;;
+  *[!0-9]*) echo "usage: /hold [minutes]  |  /resume"; exit 2 ;;
+  *)
+    m=$((10#$arg))
+    echo $(( $(date +%s) + m * 60 )) > "$HOLD"
+    echo "⏸️ GitOps held for ${m} min"
+    ;;
 esac
