@@ -51,7 +51,16 @@ except ValueError:
     print(f"❌ Error: TELEGRAM_CHAT_ID '{RAW_ALLOWED_ID}' in .env is not a valid integer.")
     sys.exit(1)
 
-COMMAND_MAP = {k.replace('CMD_', '').lower(): v for k, v in os.environ.items() if k.startswith('CMD_')}
+def env_ci(name: str, default: str = "") -> str:
+    """Case-insensitive env lookup, so TIMEOUT_deploy and TIMEOUT_DEPLOY behave the same."""
+    target = name.upper()
+    for key, value in os.environ.items():
+        if key.upper() == target:
+            return value
+    return default
+
+
+COMMAND_MAP = {k[4:].lower(): v for k, v in os.environ.items() if k.upper().startswith('CMD_')}
 
 # Per-command timeout in seconds: TIMEOUT_<NAME> in .env, falling back to VERGIL_TIMEOUT (default 600)
 DEFAULT_TIMEOUT = int(os.getenv('VERGIL_TIMEOUT', '600'))
@@ -87,10 +96,10 @@ async def execute_script(update: Update, context: ContextTypes.DEFAULT_TYPE):
             current_path = custom_env.get('PATH', '')
             custom_env['PATH'] = f"{venv_bin}:{current_path}" if current_path else venv_bin
 
-            timeout = int(os.getenv(f"TIMEOUT_{trigger}".upper(), DEFAULT_TIMEOUT))
+            timeout = int(env_ci(f"TIMEOUT_{trigger}", str(DEFAULT_TIMEOUT)))
 
             extra_args = []
-            if os.getenv(f"ARGS_{trigger}".upper(), "").strip().lower() == "true":
+            if env_ci(f"ARGS_{trigger}").strip().lower() == "true":
                 extra_args = context.args
 
             proc = await asyncio.create_subprocess_exec(
@@ -113,11 +122,7 @@ async def execute_script(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
             output = (stdout.decode('utf-8', 'replace') + stderr.decode('utf-8', 'replace')).strip() or "Success (No Output)"
 
-            target_key = f"MUTE_{trigger}".upper()
-            mute_on_success = any(
-                k.upper() == target_key and v.strip().lower() == "true"
-                for k, v in os.environ.items()
-            )
+            mute_on_success = env_ci(f"MUTE_{trigger}").strip().lower() == "true"
 
             if mute_on_success and proc.returncode == 0:
                 await status_msg.edit_text(

@@ -19,7 +19,7 @@ A Python bot that runs server commands via Telegram. Commands are defined entire
 * **Token isolation:** `TELEGRAM_VERGIL_BOT_TOKEN` is removed from the environment passed to the scripts you run. All other `.env` variables are still inherited.
 * **Arguments:** words typed after a command are ignored unless `ARGS_<COMMAND>="true"` is set. With it, `/pause 10` appends `10` to the command in `CMD_pause`. Scripts that accept arguments should validate them.
 
-The `<COMMAND>` part of `ARGS_` and `TIMEOUT_` must be uppercase (e.g. `TIMEOUT_DEPLOY`).
+Variable names are case-insensitive: `TIMEOUT_deploy`, `TIMEOUT_DEPLOY` and `Timeout_Deploy` all apply to `/deploy`. This covers the `CMD_`, `MUTE_`, `ARGS_` and `TIMEOUT_` prefixes and the command name after them. Don't define the same setting twice with different casing, because only one of them will be used.
 
 ## Installation
 

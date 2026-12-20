@@ -12,6 +12,7 @@
 #   • Skips deployment when a weekly backup holds an exclusive lock, avoiding interference with backup operations.
 #   • Skips deployment when a manual hold file exists, allowing operators to pause GitOps cycles.
 #   • Provides a configurable grace period before deploying; --now skips the wait but still respects hold files and backup locks.
+#   • Manual (--now) runs send every skip reason and "nothing to deploy" result to Telegram, so a muted Vergil command never hides them; cron runs stay quiet.
 #   • Retries git fetch up to three times with 15‑second delays, aborting on persistent failure.
 
 # ================================================================================================
@@ -44,7 +45,8 @@ running stacks, verifies them and rolls back on failure.
 
 Options:
   (none)                    normal run (what cron does); honours GITOPS_GRACE
-  --now                     manual run: skip the grace period (still honours a hold and the backup lock)
+  --now                     manual run: skip the grace period (still honours a hold and the backup lock);
+                            skips and "nothing to deploy" results are also sent to Telegram
   --probe CONTAINER [PORT]  find a health path, print a deploy.healthcheck label (read-only)
   --verify STACK            run the post-deploy checks on a stack as it runs now (read-only)
   -h, --help                show this help
@@ -65,6 +67,7 @@ esac
 source "/opt/rabbit-hole/.env"
 
 cd "${STACKS_DIR}"
+MANUAL=0                              # 1 for --now runs: skip reasons are also sent to Telegram
 PAUSE_FILE="/tmp/gitops_paused"
 HOLD_FILE="/tmp/gitops_hold"          # "do not disturb": see gitops-hold in ~/.zshrc
 GITOPS_GRACE="${GITOPS_GRACE:-0}"       # seconds to wait (and allow a cancel) before deploying; 0 = notify only; --now skips it
@@ -86,6 +89,15 @@ send_telegram() {
         curl -fsS "https://api.telegram.org/bot${TELEGRAM_DANTE_BOT_TOKEN}/sendMessage" \
             -d "chat_id=${TELEGRAM_CHAT_ID}" \
             --data-urlencode "text=$1" > /dev/null || true
+    fi
+}
+
+# Print a skip reason. On manual (--now) runs also send it to Telegram: Vergil mutes successful (exit 0)
+# runs, so the echo alone would be lost. Cron runs stay silent to avoid a message every cycle.
+skip_notice() {
+    echo "$1"
+    if [ "$MANUAL" -eq 1 ]; then
+        send_telegram "$1"
     fi
 }
 
@@ -483,7 +495,7 @@ verify_only() {
 case "${1:-}" in
     --probe)  shift; rc=0; probe_container "$@" || rc=$?; exit "$rc" ;;
     --verify) shift; rc=0; verify_only "$@" || rc=$?; exit "$rc" ;;
-    --now)    GITOPS_GRACE=0 ;;      # manual run: skip the grace period
+    --now)    GITOPS_GRACE=0; MANUAL=1 ;;      # manual run: skip the grace period
     "") ;;
     *) usage >&2; exit 2 ;;
 esac
@@ -496,7 +508,11 @@ if [ -e "$HOLD_FILE" ]; then
         rm -f "$HOLD_FILE"
         send_telegram "▶️ GitOps hold expired. Deploys resume."
     else
-        echo "⏸️  GitOps hold active ($HOLD_FILE). Skipping this cycle."
+        _msg="⏸️  GitOps hold active ($HOLD_FILE). Skipping this cycle."
+        if [ "$MANUAL" -eq 1 ]; then
+            _msg+=$'\n'"Run /resume to release the hold, then deploy again."
+        fi
+        skip_notice "$_msg"
         exit 0
     fi
 fi
@@ -511,14 +527,14 @@ backup_running() {
     ( exec 9< "$BACKUP_LOCK"; ! flock -n 9 )
 }
 if backup_running; then
-    echo "⏭️  Backup in progress, skipping this cycle."
+    skip_notice "⏭️  Backup in progress, skipping this cycle."
     exit 0
 fi
 
 # Prevent stepping on git-auto-sync.py or dashboard generation.
 # Non-blocking: if busy, skip this run entirely.
 exec 200>"${STACKS_DIR}/.git/sync.lock"
-flock -n 200 || { echo "⏭️  Stacks repo busy (locked by another process), skipping this cycle."; exit 0; }
+flock -n 200 || { skip_notice "⏭️  Stacks repo busy (locked by another process), skipping this cycle."; exit 0; }
 
 mkdir -p "$LASTGOOD_DIR"
 
@@ -529,7 +545,7 @@ export COMPOSE_PARALLEL_LIMIT=1
 CURRENT_BRANCH=$(git symbolic-ref --short -q HEAD || echo "detached")
 
 if [ "$CURRENT_BRANCH" != "main" ]; then
-    echo "⏭️  Stacks repo is on branch '${CURRENT_BRANCH}' (expected 'main'). Skipping GitOps deploy."
+    skip_notice "⏭️  Stacks repo is on branch '${CURRENT_BRANCH}' (expected 'main'). Skipping GitOps deploy."
     exit 0
 fi
 
@@ -688,6 +704,15 @@ fi
 if [ "$BEHIND" -eq 0 ] && [ -f "$PAUSE_FILE" ]; then
     echo "🧹 GitOps: Repository is in sync. Clearing old pause flag."
     rm -f "$PAUSE_FILE"
+fi
+
+# Manual runs always get an answer, even when nothing was redeployed (success messages are only sent for redeploys).
+if [ "$MANUAL" -eq 1 ] && [ -z "${REDEPLOYED_STACKS:-}" ] && [ -z "${ROLLED_BACK}${ROLLBACK_FAILED}${NEW_FAILED}" ]; then
+    if [ "$BEHIND" -eq 0 ]; then
+        send_telegram "✅ GitOps: already up to date, nothing to deploy."
+    else
+        send_telegram "ℹ️ GitOps: ${BEHIND} new commit(s) pulled, but no running stack had a changed compose.yml. Nothing redeployed."
+    fi
 fi
 
 FINAL_RC=0
