@@ -510,7 +510,7 @@ if [ -e "$HOLD_FILE" ]; then
     else
         _msg="⏸️  GitOps hold active ($HOLD_FILE). Skipping this cycle."
         if [ "$MANUAL" -eq 1 ]; then
-            _msg+=$'\n'"Run /resume to release the hold, then deploy again."
+            _msg+=$'\n'"Run /resume from vergil to release the hold, then deploy again."
         fi
         skip_notice "$_msg"
         exit 0
@@ -595,7 +595,7 @@ if [ "$BEHIND" -gt 0 ]; then
             send_telegram "🔔 GitOps: stack changes detected
 ━━━━━━━━━━━━━━━━━━━━
 ${_stacks}
-Deploying in $((GITOPS_GRACE / 60)) min. Run gitops-hold to cancel."
+Deploying in $((GITOPS_GRACE / 60)) min. Run /hold from vergil to cancel."
             sleep "$GITOPS_GRACE"
             # This re-check is what makes gitops-hold / Vergil /hold work as a cancel during the warning.
             # Nothing has been pulled yet, so leaving here is safe: the merge waits on main for the next cycle.
