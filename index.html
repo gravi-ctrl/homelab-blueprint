@@ -252,7 +252,7 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
       <span class="brand-mark">Homelab</span>
       <h1>Automation Dashboard</h1>
     </div>
-    <div class="meta-line">Generated 2026-12-16 03:49 EET</div>
+    <div class="meta-line">Generated 2026-12-20 02:06 EET</div>
   </div>
 
   <div class="stats" id="stats"></div>
@@ -4920,6 +4920,27 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
       "header_freq": "",
       "name": "gitops-deploy.sh",
       "path": "gitops-deploy.sh",
+      "semantic_cat": "💾 Backups & Sync",
+      "warnings": []
+    },
+    {
+      "capabilities": [
+        "Defaults to a 60‑minute hold when no argument is supplied",
+        "Creates /tmp/gitops_hold containing the epoch timestamp when the hold expires",
+        "Removes the hold file to immediately resume GitOps when argument is off",
+        "Rejects non‑numeric arguments and displays a usage message"
+      ],
+      "category": "Core Scripts",
+      "cron_ctx": "",
+      "cron_entries": [],
+      "desc": "Pauses or resumes automated GitOps deployments by managing the hold file with optional duration support.",
+      "dir_path": "Core Scripts",
+      "env": [],
+      "freq": "On Demand",
+      "freq_source": "header",
+      "header_freq": "On Demand",
+      "name": "gitops-hold-ctl.sh",
+      "path": "gitops-hold-ctl.sh",
       "semantic_cat": "💾 Backups & Sync",
       "warnings": []
     },
