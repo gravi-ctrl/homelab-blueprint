@@ -80,6 +80,36 @@ If `renovate.json` (or a preset it extends) is invalid, hosted Renovate aborts a
 * **Matching:** `matchPackageNames` matches the *image name*, not the stack, so `**/uptime-kuma` does not block `tecnativa/docker-socket-proxy` in that stack.
 * **Debugging:** automerge looks wrong? Open the Mend job log first, before the PR body.
 
+## Renovate: what automerges, and the `manual-merge` ping
+
+The config is `renovate.json` in the stacks repo (`server-docker-backup`), and Renovate runs as the Mend Community app.
+
+### What automerges
+
+| Update | Automerges |
+|---|---|
+| Docker digest (same tag rebuilt), any service | Yes |
+| Docker patch, service not on the never-automerge list | Yes |
+| Docker minor or major, any service | No |
+| Patch, minor or major of a service on the never-automerge list | No |
+| GitHub Actions update, digest pins included | No |
+| Postgres major | No, and no PR opens until I approve it in the dependency dashboard |
+
+Automerge still waits for green checks and the window (after 7am and before 11pm, Cairo time). A release also has to be old enough first: 3 days, 7 for majors, none for Docker digests.
+
+The never-automerge list is one rule in `renovate.json`, the single source of truth. It holds databases and datastores, Nextcloud, n8n, Pocket ID, Uptime Kuma and RomM (stateful: a migration a revert won't undo), plus Pi-hole, Nginx Proxy Manager and Tinyauth (a bad update takes DNS, every proxied service or my logins down with it). A service goes on it when a bad update would hurt more than a revert can fix. After adding one, check that its next PR carries the label, because a name pattern that matches nothing fails silently (see **Matching** above).
+
+### The `manual-merge` ping
+
+Every "No" row above gets the `manual-merge` label through `addLabels`. Labels accumulate, so unlike `automerge` the order of those rules doesn't matter. The `Notify manual-merge PRs` workflow runs on `pull_request: labeled`, only for that label, and sends the PR title and link to Telegram with the same bot the deployer uses. It needs the repo secrets `TELEGRAM_DANTE_BOT_TOKEN` and `TELEGRAM_CHAT_ID`.
+
+- **It fires on the label event and nothing else.** A PR that already has the label doesn't ping, and neither does a rebase or a Renovate run. To test it, remove the label from a PR and add it back by hand.
+- **`labeled`, not `opened`.** Renovate adds labels after it creates the PR, so an `opened` trigger would run before the label exists.
+- **Renovate has to add the label as itself.** The Mend app does. Labels added with the Actions `GITHUB_TOKEN` never trigger workflows.
+- **The PR title is untrusted text.** It goes in through `env`, never inline in the script. The workflow has `permissions: {}` and uses `pull_request`, never `pull_request_target`.
+- **Never make it a required check.** It only runs on `labeled`, so most PRs would never report and would sit on `Expected` (see the no-`paths` rule above).
+- **Two things don't ping.** A Postgres major opens no PR until I approve it in the dashboard. Automerged patches and digests are silent too; the deployer's Telegram messages tell me when they go live.
+
 ## Terraform
 
 The settings for the three repos (`homelab-blueprint`, `ctrl-s-master`, `server-docker-backup`) are managed with Terraform/OpenTofu, so all three follow the same standards and drift gets caught.

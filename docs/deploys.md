@@ -34,7 +34,7 @@ Runs every 15 minutes: pulls merged changes into `/opt/stacks`, redeploys what c
 - A hold is checked at the start of a run and again after the grace wait. Setting one during the warning cancels the deploy cleanly: nothing was pulled, the merge waits on `main`, and the next run picks it up.
 - Nothing watches the clock. An expired hold is only noticed by the next run, which removes it, announces "resumed" and carries on as normal: a new notice, a new grace wait, then the deploy. So a hold that ends deploys within one cron tick plus the grace time.
 - Once the grace wait is over there is no cancelling. A deploy that has started runs to the end (and to a rollback, if it fails).
-- Merges happen whenever Renovate's automerge window allows, so deploys can start at any time inside that window. See [repos-and-ci](./repos-and-ci.md).
+- Automerges happen whenever Renovate's automerge window allows, so those deploys can start at any time inside that window. A PR I merge by hand (the `manual-merge` ones) deploys on the next run whenever I merge it, window or not, so a deploy can start at any hour. See [repos-and-ci](./repos-and-ci.md).
 
 ## The baseline
 
