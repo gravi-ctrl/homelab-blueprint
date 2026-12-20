@@ -47,9 +47,15 @@ Any script that runs `checkout`, `pull`, `rebase` or `push` in a repo first take
 
 The server reads `main` and never pushes to it. Generated files go to side branches. See [repos-and-ci](./docs/repos-and-ci.md).
 
+### Every image is pinned to a full version and a digest
+
+`image: name:X.Y.Z@sha256:...`. Postgres is the same in spirit: its versions are `X.Y`. A digest bump of a pinned tag is the same version rebuilt, so Renovate automerges all of them, stateful services included. Version bumps (patch, minor, major) of stateful services (databases, Nextcloud, n8n, Pocket ID, Uptime Kuma, RomM) stay manual: a bad one can migrate data that a revert won't undo. A floating tag like `mariadb:13.1` breaks this, because a digest bump can then be a real release.
+
+Merges only happen inside Renovate's automerge window (waking hours). The deployer warns before it restarts anything, and `/hold` cancels it. See [deploys](./docs/deploys.md) and [repos-and-ci](./docs/repos-and-ci.md).
+
 ### A backup stops Docker
 
-The weekly backup holds `/tmp/local-opt-backup.lock` for its whole run. Anything that touches containers or `/opt/stacks` must stay out while it's held; the deployer checks it.
+The weekly backup holds `/tmp/local-opt-backup.lock` for its whole run. Anything that touches containers or `/opt/stacks` must stay out while it's held; the deployer checks it at the start of a run and again after its grace wait.
 
 ### Check who owns a symlink with `-L`
 

@@ -11,7 +11,7 @@
 #   • Provides read‑only probe and verify modes for quick health‑check validation without affecting running services.
 #   • Skips deployment when a weekly backup holds an exclusive lock, avoiding interference with backup operations.
 #   • Skips deployment when a manual hold file exists, allowing operators to pause GitOps cycles.
-#   • Provides a configurable grace period before deploying, which can be bypassed with --now
+#   • Provides a configurable grace period before deploying; --now skips the wait but still respects hold files and backup locks.
 #   • Retries git fetch up to three times with 15‑second delays, aborting on persistent failure.
 
 # ================================================================================================
@@ -44,7 +44,7 @@ running stacks, verifies them and rolls back on failure.
 
 Options:
   (none)                    normal run (what cron does); honours GITOPS_GRACE
-  --now                     manual run: skip the grace period
+  --now                     manual run: skip the grace period (still honours a hold and the backup lock)
   --probe CONTAINER [PORT]  find a health path, print a deploy.healthcheck label (read-only)
   --verify STACK            run the post-deploy checks on a stack as it runs now (read-only)
   -h, --help                show this help
@@ -505,12 +505,14 @@ fi
 # warning and the stacks being down). Never touch git or containers while it runs.
 # Open read-only so we never create the file (root couldn't reopen a user-owned one in /tmp).
 BACKUP_LOCK="/tmp/local-opt-backup.lock"
-if [ -r "$BACKUP_LOCK" ] && exec 201< "$BACKUP_LOCK"; then
-    if ! flock -n 201; then
-        echo "⏭️  Backup in progress, skipping this cycle."
-        exit 0
-    fi
-    exec 201<&-   # nothing running: close the fd, which also drops the lock
+backup_running() {
+    [ -r "$BACKUP_LOCK" ] || return 1
+    # The subshell opens the lock file and closes it again on exit, so a free lock is never kept.
+    ( exec 9< "$BACKUP_LOCK"; ! flock -n 9 )
+}
+if backup_running; then
+    echo "⏭️  Backup in progress, skipping this cycle."
+    exit 0
 fi
 
 # Prevent stepping on git-auto-sync.py or dashboard generation.
@@ -579,8 +581,14 @@ if [ "$BEHIND" -gt 0 ]; then
 ${_stacks}
 Deploying in $((GITOPS_GRACE / 60)) min. Run gitops-hold to cancel."
             sleep "$GITOPS_GRACE"
+            # This re-check is what makes gitops-hold / Vergil /hold work as a cancel during the warning.
+            # Nothing has been pulled yet, so leaving here is safe: the merge waits on main for the next cycle.
             if [ -e "$HOLD_FILE" ]; then
                 echo "⏸️  Hold set during the grace period. Nothing pulled; retrying next cycle."
+                exit 0
+            fi
+            if backup_running; then
+                echo "⏭️  Backup started during the grace period. Nothing pulled; retrying next cycle."
                 exit 0
             fi
         else
