@@ -252,7 +252,7 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
       <span class="brand-mark">Homelab</span>
       <h1>Automation Dashboard</h1>
     </div>
-    <div class="meta-line">Generated 2026-12-20 02:06 EET</div>
+    <div class="meta-line">Generated 2026-12-20 03:43 EET</div>
   </div>
 
   <div class="stats" id="stats"></div>
@@ -4895,7 +4895,7 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
         "Provides read‑only probe and verify modes for quick health‑check validation without affecting running services.",
         "Skips deployment when a weekly backup holds an exclusive lock, avoiding interference with backup operations.",
         "Skips deployment when a manual hold file exists, allowing operators to pause GitOps cycles.",
-        "Provides a configurable grace period before deploying, which can be bypassed with --now",
+        "Provides a configurable grace period before deploying; --now skips the wait but still respects hold files and backup locks.",
         "Retries git fetch up to three times with 15‑second delays, aborting on persistent failure."
       ],
       "category": "Core Scripts",
