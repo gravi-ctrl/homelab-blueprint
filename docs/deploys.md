@@ -4,22 +4,37 @@ Runs every 15 minutes: pulls merged changes into `/opt/stacks`, redeploys what c
 
 ## When it does nothing
 
-- A hold file exists (`gitops-hold [minutes]`). An expired hold is removed and announced.
-- The weekly backup holds its lock, or another process holds `.git/sync.lock`.
+- A hold file exists (`gitops-hold [minutes]`, or `/hold` in Vergil). An expired hold is removed and announced.
+- The weekly backup holds its lock. This is checked at the start of a run and again after the grace wait.
+- Another process holds `.git/sync.lock`.
 - The checkout isn't on `main`.
 
 ## A run
 
 1. `git fetch origin main` (3 tries) and record that exact commit.
 2. Only stacks whose `compose.yml` changed are picked up. A change to any other file does not redeploy.
-3. Send a Telegram notice. With `GITOPS_GRACE` set, wait that long first; a hold set in that window cancels. `--now` skips the wait.
+3. Send a Telegram notice. With `GITOPS_GRACE` set, wait that long first, holding `.git/sync.lock` the whole time, so `git-auto-sync` skips its runs meanwhile. A hold set, or a backup started, in that window cancels the run before anything is pulled. `--now` skips the wait.
 4. Rebase onto the recorded commit (`--autostash`). Later commits wait for the next run.
 5. For each changed stack that has running containers (stopped stacks stay off):
    - `docker compose pull` (3 tries), one image at a time.
    - Record a baseline of the running version.
    - `up -d --wait` (`WAIT_TIMEOUT`, default 300 s).
-   - Watch for restarts for `SOAK_SECONDS` (30), check container states, then compare with the baseline within `PROBE_TIMEOUT` (120 s).
+   - Watch for restarts for `SOAK_SECONDS` (30), check container states, then compare with the baseline within `PROBE_TIMEOUT` (300 s).
 6. On success, save `compose.yml` as last known good and remove the superseded images.
+
+## Holding, resuming and deploying now
+
+| Control | What it does |
+|---|---|
+| `GITOPS_GRACE` (seconds, in `/opt/rabbit-hole/.env`) | Warning time before a deploy. `0` means notify and deploy at once. I run it at `300`. |
+| `gitops-hold [minutes]`, Vergil `/hold [minutes]` | Writes an expiry time to `/tmp/gitops_hold`. |
+| `gitops-hold-ctl.sh off`, Vergil `/resume` | Removes the hold file. |
+| `gitops-deploy.sh --now` (also a Vergil command) | Skips the grace wait only. It still honours a hold and the backup lock, so after a hold: resume first, then `--now`. |
+
+- A hold is checked at the start of a run and again after the grace wait. Setting one during the warning cancels the deploy cleanly: nothing was pulled, the merge waits on `main`, and the next run picks it up.
+- Nothing watches the clock. An expired hold is only noticed by the next run, which removes it, announces "resumed" and carries on as normal: a new notice, a new grace wait, then the deploy. So a hold that ends deploys within one cron tick plus the grace time.
+- Once the grace wait is over there is no cancelling. A deploy that has started runs to the end (and to a rollback, if it fails).
+- Merges happen whenever Renovate's automerge window allows, so deploys can start at any time inside that window. See [repos-and-ci](./repos-and-ci.md).
 
 ## The baseline
 
