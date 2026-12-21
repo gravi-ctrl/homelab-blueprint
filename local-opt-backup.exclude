@@ -97,6 +97,7 @@ Crash Reports
 /opt/stacks/npm/data/logs
 # ── paperless ──
 /opt/stacks/paperless-ngx/redisdata
+/opt/stacks/paperless-ngx/custom-tessdata/*.traineddata
 # ── pihole ──
 /opt/stacks/pihole/etc-pihole/pihole-FTL.db
 /opt/stacks/pihole/etc-pihole/gravity.db
