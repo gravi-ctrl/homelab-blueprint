@@ -17,6 +17,7 @@
 #   • 12. Runs APT install/upgrade commands non‑interactively to suppress prompts
 #   • Installs Tailscale, enables IP forwarding, and joins tailnet using TS_AUTHKEY
 #   • 14. Installs mkcert root CA to /opt/certs with 644 permissions for system‑wide trust
+#   • Fetches Paperless tessdata via script, warns on failure
 # ==============================================================================
 # 🛡️ SERVER BOOTSTRAP PROTOCOL
 # Run this after cloning the repo to ~/scripts on a fresh OS.
@@ -589,6 +590,13 @@ else
     skip "script not found"
 fi
 
+
+# ══════════════════════════════════════════════════════════════
+# [10/10] POST-BOOTSTRAP BACKGROUND WATCHER
+# ══════════════════════════════════════════════════════════════
+header "10/10" "Background Tasks"
+task "Create Docker watcher daemon"
+
 task "Fetching Paperless tessdata"
 owner=$(stat -L -c '%U' /opt/rabbit-hole)
 if sudo -u "$owner" bash "$STACKS_DIR/paperless-ngx/scripts/fetch-tessdata.sh"; then
@@ -596,12 +604,6 @@ if sudo -u "$owner" bash "$STACKS_DIR/paperless-ngx/scripts/fetch-tessdata.sh"; 
 else
     echo "❌ Tessdata fetch failed. Don't start Paperless until it succeeds." >&2
 fi
-
-# ══════════════════════════════════════════════════════════════
-# [10/10] POST-BOOTSTRAP BACKGROUND WATCHER
-# ══════════════════════════════════════════════════════════════
-header "10/10" "Background Tasks"
-task "Create Docker watcher daemon"
 
 WATCHER_SCRIPT="/opt/rabbit-hole/run_once/container-watcher.sh"
 
