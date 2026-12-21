@@ -101,7 +101,7 @@ The never-automerge list is one rule in `renovate.json`, the single source of tr
 
 ### The `manual-merge` ping
 
-Every "No" row above gets the `manual-merge` label through `addLabels`. Labels accumulate, so unlike `automerge` the order of those rules doesn't matter. The `Notify manual-merge PRs` workflow runs on `pull_request: labeled`, only for that label, and sends the PR title and link to Telegram with the same bot the deployer uses. It needs the repo secrets `TELEGRAM_DANTE_BOT_TOKEN` and `TELEGRAM_CHAT_ID`.
+Every "No" row above gets the `manual-merge` label through `addLabels`. Labels accumulate, so unlike `automerge` the order of those rules doesn't matter. The `Notify manual-merge PRs` workflow runs on `pull_request: labeled`, only for that label, and sends the PR title and link to Telegram with the same bot the deployer uses. It needs the repo secrets `TELEGRAM_GIT_DANTE_BOT_TOKEN` and `TELEGRAM_CHAT_ID`.
 
 - **It fires on the label event and nothing else.** A PR that already has the label doesn't ping, and neither does a rebase or a Renovate run. To test it, remove the label from a PR and add it back by hand.
 - **`labeled`, not `opened`.** Renovate adds labels after it creates the PR, so an `opened` trigger would run before the label exists.
