@@ -595,15 +595,16 @@ fi
 # [10/10] POST-BOOTSTRAP BACKGROUND WATCHER
 # ══════════════════════════════════════════════════════════════
 header "10/10" "Background Tasks"
-task "Create Docker watcher daemon"
-
-task "Fetching Paperless tessdata"
+task "Fetch Paperless tessdata"
 owner=$(stat -L -c '%U' /opt/rabbit-hole)
-if sudo -u "$owner" bash "$STACKS_DIR/paperless-ngx/scripts/fetch-tessdata.sh"; then
-    pass
+if quietly sudo -u "$owner" bash "$STACKS_DIR/paperless-ngx/scripts/fetch-tessdata.sh"; then
+    pass "checksums OK"
 else
-    echo "❌ Tessdata fetch failed. Don't start Paperless until it succeeds." >&2
+    IN_TASK=false
+    printf "${RED}✗${NC} ${DIM}(don't start Paperless, see log)${NC}\n"
 fi
+
+task "Create Docker watcher daemon"
 
 WATCHER_SCRIPT="/opt/rabbit-hole/run_once/container-watcher.sh"
 
