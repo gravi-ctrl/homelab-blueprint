@@ -65,7 +65,7 @@ It doesn't start the stacks. Manual steps after it: reboot, start the containers
 
 ### Firewall (`firewall-rules.sh`)
 
-Resets UFW, then denies all incoming traffic and allows all outgoing. It trusts three sources completely: the LAN (`192.168.0.0/16`), the `tailscale0` interface and Docker's address range (`172.16.0.0/12`). There are no per-port rules. Docker normally publishes ports through its own iptables rules, which UFW doesn't filter, so check exposure with `docker ps`, not `ufw status`.
+Resets UFW, then denies all incoming traffic and allows all outgoing. It trusts three sources completely: the LAN (`192.168.0.0/16`), the `tailscale0` interface and Docker's address range (`172.16.0.0/12`). There are no per-port rules. Docker normally publishes ports through its own iptables rules, which UFW doesn't filter, so I check exposure with `docker ps`, not `ufw status`.
 
 ### Container watcher (`container-watcher.sh`)
 
@@ -74,7 +74,7 @@ A systemd service (installed by `setup.sh`, runs as root) that finishes setup on
 - `WATCHER_TASKS` in `.env` lists one `task|container` pair per line. A task runs when its container is running and its readiness check passes.
 - Tasks: `nextcloud` (post-restore fix and dynamic watch scripts), `npm` (sends a reminder about `cert init` and `cert regen`) and `pihole` (restores the Teleporter zip). Each reports on Telegram.
 - Finished tasks are recorded in `.ghost_watcher_state`. A task that fails is retried. When every task is done, the service disables and deletes itself.
-- The Pi-hole task is marked done even if the restore fails or finds no zip; only the Telegram message says so. If it reports a failure, re-run `pihole_teleporter.sh restore` yourself.
+- The Pi-hole task is marked done even if the restore fails or finds no zip; only the Telegram message says so. If it reports a failure, I re-run `pihole_teleporter.sh restore` myself.
 - A task listed in `WATCHER_TASKS` with no matching `task_<name>` function is never marked done, so the service never exits.
 
 ## Restoring ownership: numbers, not names
