@@ -15,7 +15,7 @@ Recipients are post-quantum (ML-KEM-768/X25519) public keys. The private key sta
 
 To verify each archive, the script makes a one-time key pair held only in a shell variable, and adds it as an extra recipient. It then checks the header and recipient count, decrypts and lists the whole archive, and confirms every backup path is present. A bad archive is deleted.
 
-This does **not** prove my real recovery key works. Test that with an actual restore. A root compromise during the run could also read the one-time key.
+This does **not** prove my real recovery key works, which is why I did a test with an actual restore. A root compromise during the run could also read the one-time key.
 
 I deleted the older X25519-only archives: re-encrypting doesn't protect a copy someone already took.
 
@@ -28,7 +28,7 @@ AGE_VERSION="v1.4.0"
 AGE_SHA256="<sha256 of age-v1.4.0-linux-amd64.tar.gz>"
 ```
 
-The tarball is downloaded from the GitHub release, checked against the pinned SHA-256, and installed to `/usr/local/bin`. A mismatch stops the bootstrap. The restore step calls `/usr/local/bin/age` by its full path, so it can't accidentally pick up an older copy. Nothing in `bootstrap.sh` or `setup.sh` removes an apt-installed `age`, so one in `my_installed_apps.txt` would be reinstalled. That's harmless, because the full path always picks the pinned copy.
+The tarball is downloaded from the GitHub release, checked against the pinned SHA-256, and installed to `/usr/local/bin`. A mismatch stops the bootstrap. The restore step calls `/usr/local/bin/age` by its full path, so it can't accidentally pick up an older copy. Nothing in `bootstrap.sh` or `setup.sh` removes an apt-installed `age`, so one in `my_installed_apps.txt` would be reinstalled. That's harmless, because the full path always picks the pinned copy. I did, however, run `sudo apt purge age`, and let `backup-scripts-git.sh` pick up the removal, so it doesn't get accidentally restored on a `setup.sh` run.
 
 **Bumping the version.** On my PC, I verify the new release's `.proof` file with `sigsum-verify`, using the keys and policy in `SIGSUM.md` at that release tag. Then I calculate and pin the tarball's SHA-256. The restore process only needs that pinned hash to check the download; it doesn't need Sigsum installed.
 
@@ -37,7 +37,7 @@ The pin is `linux-amd64` only; an ARM restore stops at the architecture check.
 ## Offsite copies
 
 - The server holds a read-write upload key, which can delete as well as upload. A separate read-only key, download only, lives in my password manager and is the one typed into `bootstrap.sh`. A leaked restore key yields only encrypted files; a leaked upload key could also remove offsite copies.
-- Archives older than `OFFSITE_KEEP_DAYS` (30) are pruned, always keeping the newest `OFFSITE_MIN_COPIES` (3). `rclone deletefile` hides the file on B2; the bucket lifecycle rule removes it later.
+- Archives older than `OFFSITE_KEEP_DAYS` (90) are pruned, always keeping the newest `OFFSITE_MIN_COPIES` (3). `rclone deletefile` hides the file on B2; the bucket lifecycle rule removes it later.
 - A skipped or failed upload or prune sends a Telegram warning. The local backup still counts.
 
 **Why the bucket path is in the script and not in `.env`.** I would rather keep configuration in `.env`, but `bootstrap.sh` is downloaded with `curl` onto an empty server, and the `.env` is inside the archive it is trying to fetch. So the bucket path is a variable at the top of `bootstrap.sh` (`B2_TARGET`). It is not a secret: the bucket is private and every request needs a key.
