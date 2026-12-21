@@ -589,6 +589,14 @@ else
     skip "script not found"
 fi
 
+task "Fetching Paperless tessdata"
+owner=$(stat -L -c '%U' /opt/rabbit-hole)
+if sudo -u "$owner" bash "$STACKS_DIR/paperless-ngx/scripts/fetch-tessdata.sh"; then
+    pass
+else
+    echo "❌ Tessdata fetch failed. Don't start Paperless until it succeeds." >&2
+fi
+
 # ══════════════════════════════════════════════════════════════
 # [10/10] POST-BOOTSTRAP BACKGROUND WATCHER
 # ══════════════════════════════════════════════════════════════
