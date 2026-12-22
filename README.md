@@ -77,7 +77,7 @@ flowchart LR
     V -->|healthy| OK["Telegram: success"]
     V -->|failed| RB["Rollback to last known good + Telegram alert"]
 ```
-Renovate automerges Docker digest and patch updates inside a daily window once all required checks pass. Anything stateful (Nextcloud, databases, n8n, Pocket ID, uptime-kuma, romm) is never automerged and always waits for me.
+Renovate automerges low-risk Docker updates (mostly digests and patches) inside a daily window once all required checks pass. Minor and major updates always wait for me, as do version bumps of stateful or critical services and anything else I don't trust to update unattended. The exact rules are in [`renovate.json`](https://github.com/gravi-ctrl/server-docker-backup/blob/main/renovate.json).
 `main` is protected in these three repos (a PR and passing checks are required), and no server script pushes to it. Anything the server generates goes to its own side branch: dashboards to `pages`, system snapshots to `snapshots`. If something on the server changes without going through a PR, it shows up in a daily drift report instead of being committed quietly. The reasoning is in [`ARCHITECTURE.md`](./ARCHITECTURE.md) and [`docs/repos-and-ci.md`](./docs/repos-and-ci.md).
 
 ---

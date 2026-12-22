@@ -88,16 +88,18 @@ The config is `renovate.json` in the stacks repo (`server-docker-backup`), and R
 
 | Update | Automerges |
 |---|---|
-| Docker digest (same tag rebuilt), any service | Yes |
-| Docker patch, service not on the never-automerge list | Yes |
+| Docker digest (same tag rebuilt), any service except Scrutiny | Yes |
+| Docker patch, not on the never-automerge list and not from `ghcr.io` or `lscr.io` | Yes |
+| Docker patch from `ghcr.io` or `lscr.io` (no soak time) | No |
 | Docker minor or major, any service | No |
 | Patch, minor or major of a service on the never-automerge list | No |
+| Any Scrutiny update, digests included (privileged, moving tag) | No |
 | GitHub Actions update, digest pins included | No |
 | Postgres major | No, and no PR opens until I approve it in the dependency dashboard |
 
 Automerge still waits for green checks and the window (after 7am and before 11pm, Cairo time). A release also has to be old enough first: 3 days, 7 for majors, none for Docker digests.
 
-The never-automerge list is one rule in `renovate.json`, the single source of truth. It holds databases and datastores, Nextcloud, n8n, Pocket ID, Uptime Kuma and RomM (stateful: a migration a revert won't undo), plus Pi-hole, Nginx Proxy Manager and Tinyauth (a bad update takes DNS, every proxied service or my logins down with it). A service goes on it when a bad update would hurt more than a revert can fix. After adding one, check that its next PR carries the label, because a name pattern that matches nothing fails silently (see **Matching** above).
+The never-automerge list is one rule in `renovate.json`, the single source of truth. It holds databases and datastores (Redis and Valkey included), Nextcloud, Paperless-ngx, Jellyfin, n8n, Pocket ID, Uptime Kuma and RomM (stateful: a migration a revert won't undo), plus Pi-hole, Nginx Proxy Manager and Tinyauth (a bad update takes DNS, every proxied service or my logins down with it). The `ghcr.io`/`lscr.io` patch rule and the Scrutiny rule are separate. A service goes on it when a bad update would hurt more than a revert can fix. After adding one, check that its next PR carries the label, because a name pattern that matches nothing fails silently (see **Matching** above).
 
 ### The `manual-merge` ping
 
