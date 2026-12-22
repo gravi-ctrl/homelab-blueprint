@@ -121,8 +121,8 @@ What gets restored, and from where:
 
 | Path | What | Restoration Note |
 |------|------|------------------|
-| `~/scripts` | This repository (Automation Engine) | Cloned from Git |
-| `/opt/stacks` | Docker Stacks `[Private Infrastructure]` (Compose files & `.env.example`) | Cloned from Git; permissions restored via `.git-perms` |
+| `~/scripts` | This repository (Automation Engine) | Restored via tarball (Full) or Cloned from Git (minus secrets) |
+| `/opt/stacks` | [Docker Stacks](https://github.com/gravi-ctrl/server-docker-backup) | Restored via tarball (Full) or Cloned from Git (minus secrets) |
 | `~/ctrl_s_master` | [Credential Archival Engine](https://github.com/gravi-ctrl/ctrl-s-master) | Cloned from Git |
 | `~/.ssh` | Deploy keys & authorized_keys | Restored via tarball (Full) or pre-flight checklist (Fresh) |
 | `/etc/ssh` | Host keys & custom daemon configs | Restored via tarball (Full) or `setup.sh` drop-in (Fresh) |
