@@ -1,13 +1,8 @@
-![License](https://img.shields.io/badge/license-MIT-green?label=License)
-![Platform](https://img.shields.io/badge/platform-Linux-blue?label=Platform)
-[![Code Quality & Linting](https://github.com/gravi-ctrl/homelab-blueprint/actions/workflows/lint.yml/badge.svg)](https://github.com/gravi-ctrl/homelab-blueprint/actions/workflows/lint.yml)
-[![Terraform GitOps](https://github.com/gravi-ctrl/homelab-blueprint/actions/workflows/terraform.yml/badge.svg)](https://github.com/gravi-ctrl/homelab-blueprint/actions/workflows/terraform.yml)
-[![Code Quality & Tests](https://github.com/gravi-ctrl/ctrl-s-master/actions/workflows/ci.yml/badge.svg)](https://github.com/gravi-ctrl/ctrl-s-master/actions/workflows/ci.yml)
-[![Security Scans](https://github.com/gravi-ctrl/server-docker-backup/actions/workflows/security.yml/badge.svg)](https://github.com/gravi-ctrl/server-docker-backup/actions/workflows/security.yml)
-[![Stacks Validation & CI](https://github.com/gravi-ctrl/server-docker-backup/actions/workflows/ci.yml/badge.svg)](https://github.com/gravi-ctrl/server-docker-backup/actions/workflows/ci.yml)
-[![Renovate Config](https://github.com/gravi-ctrl/server-docker-backup/actions/workflows/renovate-config-check.yml/badge.svg)](https://github.com/gravi-ctrl/server-docker-backup/actions/workflows/renovate-config-check.yml)
-
 # 🛠️ Homelab Blueprint
+
+[![Lint](https://img.shields.io/github/actions/workflow/status/gravi-ctrl/homelab-blueprint/lint.yml?branch=main&label=lint)](https://github.com/gravi-ctrl/homelab-blueprint/actions/workflows/lint.yml)
+[![Terraform](https://img.shields.io/github/actions/workflow/status/gravi-ctrl/homelab-blueprint/terraform.yml?branch=main&label=terraform)](https://github.com/gravi-ctrl/homelab-blueprint/actions/workflows/terraform.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
 
 This is the automation engine behind my home server. It issues its own certificates, deploys its own updates, checks that they worked, rolls back when they didn't, and tells me about it on Telegram. If the machine dies, I can rebuild it from an offsite backup.
 
