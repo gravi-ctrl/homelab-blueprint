@@ -13,8 +13,8 @@ Runs every 15 minutes: pulls merged changes into `/opt/stacks`, redeploys what c
 
 1. `git fetch origin main` (3 tries) and record that exact commit.
 2. Only stacks whose `compose.yml` changed are picked up. A change to any other file does not redeploy.
-3. Send a Telegram notice. With `GITOPS_GRACE` set, wait that long first, holding `.git/sync.lock` the whole time, so `git-auto-sync` skips its runs meanwhile. A hold set, or a backup started, in that window cancels the run before anything is pulled. `--now` skips the wait.
-4. Rebase onto the recorded commit (`--autostash`). Later commits wait for the next run.
+3. Send a Telegram notice. With `GITOPS_GRACE` set, wait that long first, holding `.git/sync.lock` the whole time. A hold set, or a backup started, in that window cancels the run before anything is pulled. `--now` skips the wait.
+4. Rebase onto the recorded commit. Later commits wait for the next run. Uncommitted changes to tracked files stop the rebase (see [When it fails](#when-it-fails)).
 5. For each changed stack that has running containers (stopped stacks stay off):
    - `docker compose pull` (3 tries), one image at a time.
    - Record a baseline of the running version.
@@ -49,7 +49,7 @@ Set on any service in a stack's `compose.yml`:
 
 ## When it fails
 
-- **Rebase conflict:** one alert, then a pause file and `exit 0` so cron-guard stays quiet. Resolve it over SSH.
+- **Rebase fails** (uncommitted changes to tracked files, or a conflict with a local commit): one alert, then a pause file and `exit 0` so cron-guard stays quiet. Over SSH, check `git status` and commit through a PR or discard the change. The next run tries again.
 - **Failed, rolled back:** `main` still has the bad change. Revert the PR, and don't run `docker compose up` in that folder until then.
 - **Rollback failed:** manual work needed. Not retried.
 - **Failed, not rolled back** (opted out, no last good file, or pull failed): retried every run. It exits non-zero only when the set of failed stacks changes.
