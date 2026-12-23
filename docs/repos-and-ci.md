@@ -4,7 +4,7 @@
 
 `main` in all three repos is protected by a ruleset (PR required, required checks, no force-push). Nothing automated pushes to it.
 
-Before, `backup-scripts-git.sh` ran `git-auto-sync.py` over every repo each morning. That meant the server's working folder could reach `main` with no review or CI. For `/opt/stacks` that also meant reaching production, since the deployer pulls `main`.
+Before, `backup-scripts-git.sh` ran `git-auto-sync.py` (since removed, see the `last-git-auto-sync` tag) over every repo each morning. That meant the server's working folder could reach `main` with no review or CI. For `/opt/stacks` that also meant reaching production, since the deployer pulls `main`.
 
 What the 5 AM job does now:
 * **Snapshots** (crontabs, `/etc/hosts`, package lists, APT sources, dotfiles, sshd drop-ins, and the `.config` folders listed in `TOOLS`) are copied into a temporary worktree of the unprotected `snapshots` branch. An allow-list `.gitignore` only lets through `run_once/system_configs` and `run_once/dotfiles`, and always excludes `.env`, `*.pem` and `*.key`. It commits only if something changed, then pushes. It's the same technique as the dashboards: a throwaway worktree shares the git data, so the main folder is never disturbed. `bootstrap.sh` restores these files in both modes.
@@ -39,20 +39,9 @@ git diff --cached --quiet -I '>[Gg]enerated 20'
 ```
 `git diff -I<regex>` ignores a change if every changed line matches the pattern. On a day where only the timestamp changed, it sees "nothing real changed" and skips the commit.
 
-The push at the end is deliberate. `backup-scripts-git.sh` runs `git push origin pages` for both repos. It skips the push while a `dash-alarm-*` flag exists in the repo's `.git` (a known problem that already alerted, like a rebase conflict), so a stuck dashboard fails loudly once instead of every morning. Nothing else pushes any branch. The script runs with `set -e`, so a failed `pages` push stops it before snapshots and the drift report run. `git-auto-sync.py` is no longer in the daily run, so `pages` only moves because this script moves it. The `snapshots` branch uses the same trick: temporary worktree, one commit, one push.
+The push at the end is deliberate. `backup-scripts-git.sh` runs `git push origin pages` for both repos. It skips the push while a `dash-alarm-*` flag exists in the repo's `.git` (a known problem that already alerted, like a rebase conflict), so a stuck dashboard fails loudly once instead of every morning. Nothing else pushes any branch. The script runs with `set -e`, so a failed `pages` push stops it before snapshots and the drift report run. `pages` only moves because this script moves it. The `snapshots` branch uses the same trick: temporary worktree, one commit, one push.
 
 One thing depends on this: the worktree has to be gone before anything else tries to check out `pages` in the main folder. Git won't let one branch be checked out in two places. The trap is what guarantees that. If it were ever skipped or broken, the next attempt would fail with "already checked out elsewhere."
-
-### `git-auto-sync.py`
-
-I keep it for my Obsidian notes, a repo that doesn't need PR protection; nothing else relies on it. It is not used on `/opt/rabbit-hole` or `/opt/stacks`, where `main` is protected and changes go through PRs. `backup-scripts-git.sh` doesn't call it either: that script pushes the `snapshots` and `pages` branches itself. Run it as `git-auto-sync.py /path/to/repo "Label"`.
-
-- Takes `.git/sync.lock` (`fcntl` on Linux, `msvcrt` on Windows) and skips the run if it's busy.
-- Runs `git add .`, commits as "AutoSync Bot", and syncs **every local branch**. The checked-out branch is pulled with rebase and pushed in place. Every other branch is fast-forwarded, pushed or rebased in a throwaway worktree, so the live folder is never switched.
-- Refuses to commit during an unfinished rebase or merge, on a detached HEAD, on a branch other than the expected one (`AUTOSYNC_BRANCH`, else `origin/HEAD`, else `main` or `master`), or if more than `AUTOSYNC_MAX_DELETIONS` (3) tracked files would be deleted.
-- Alarm-once state is in `.git/autosync-alarm.json`: the first occurrence of a problem exits 1, repeats exit 0, and a different problem alarms again.
-
-It commits everything and pushes the checked-out branch, so on a repo whose `main` is protected the push is rejected and the commit stays on local `main`. That is why it stays off protected repos.
 
 ## CI rules
 
