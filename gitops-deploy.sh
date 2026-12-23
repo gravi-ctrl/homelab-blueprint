@@ -531,8 +531,8 @@ if backup_running; then
     exit 0
 fi
 
-# Prevent stepping on git-auto-sync.py or dashboard generation.
-# Non-blocking: if busy, skip this run entirely.
+# Held for the whole run: local-opt-backup.sh waits on it before stopping Docker,
+# and it keeps cron and --now runs from overlapping.
 exec 200>"${STACKS_DIR}/.git/sync.lock"
 flock -n 200 || { skip_notice "⏭️  Stacks repo busy (locked by another process), skipping this cycle."; exit 0; }
 
@@ -616,15 +616,16 @@ ${_stacks}"
 
     # Apply the exact upstream snapshot captured before the grace period.
     # Newer commits on origin/main remain for the next GitOps cycle.
-    if ! git rebase -q --autostash "$TARGET_HEAD"; then
+    if ! git rebase -q "$TARGET_HEAD"; then
         git rebase --abort 2>/dev/null || true
 
         if [ ! -f "$PAUSE_FILE" ]; then
-            send_telegram "🚨 GitOps Paused: Merge Conflict Detected
+            send_telegram "🚨 GitOps Paused: Rebase Failed
 ━━━━━━━━━━━━━━━
-GitOps has been paused on the server to prevent spam.
+Probably uncommitted changes or a conflicting local commit in the stacks repo.
 
-Please SSH into the machine and resolve the conflict manually. The script will automatically resume once resolved."
+SSH in and check git status. Deploys resume automatically once it's fixed."
+
             touch "$PAUSE_FILE"
         fi
         exit 0

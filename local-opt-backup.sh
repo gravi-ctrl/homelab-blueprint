@@ -390,7 +390,7 @@ if [ -z "${BACKUP_MANUAL:-}" ] && [ ! -t 0 ]; then
 fi
 
 # Wait for a running GitOps deploy (it holds sync.lock) before taking Docker down.
-# Kept for the rest of the run, so git-auto-sync stays out of the stacks while they are archived.
+# Kept for the rest of the run, so no GitOps run can start while the stacks are archived.
 SYNC_LOCK="${STACKS_DIR}/.git/sync.lock"
 if [ -e "$SYNC_LOCK" ]; then
     exec 8>>"$SYNC_LOCK"
