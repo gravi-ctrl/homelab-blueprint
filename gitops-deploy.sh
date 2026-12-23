@@ -14,6 +14,7 @@
 #   • Provides a configurable grace period before deploying; --now skips the wait but still respects hold files and backup locks.
 #   • Manual (--now) runs send every skip reason and "nothing to deploy" result to Telegram, so a muted Vergil command never hides them; cron runs stay quiet.
 #   • Retries git fetch up to three times with 15‑second delays, aborting on persistent failure.
+#   • Detects uncommitted changes or local commits in the stacks repo, pausing deployment and notifying via Telegram.
 
 # ================================================================================================
 
