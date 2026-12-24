@@ -15,7 +15,6 @@
 #   • Manual (--now) runs send every skip reason and "nothing to deploy" result to Telegram, so a muted Vergil command never hides them; cron runs stay quiet.
 #   • Retries git fetch up to three times with 15‑second delays, aborting on persistent failure.
 #   • Detects uncommitted changes or local commits in the stacks repo, pausing deployment and notifying via Telegram.
-#   • Lists changed services for each stack in Telegram alerts, aiding rapid impact assessment.
 
 # ================================================================================================
 
@@ -78,6 +77,7 @@ RETRY_FILE="${STACKS_DIR}/.git/gitops_retry"            # stacks to retry next c
 STATE_DIR="${STACKS_DIR}/.git/gitops_state"
 LASTGOOD_DIR="${STATE_DIR}/lastgood"                    # last compose.yml that deployed AND verified OK
 REASON_FILE="${STATE_DIR}/last_reason"
+RESTARTED_FILE="${STATE_DIR}/last_restarted"       # services the last deploy really (re)started
 
 # Tunables (override from the environment if a stack needs longer)
 WAIT_TIMEOUT="${WAIT_TIMEOUT:-300}"      # seconds `docker compose up --wait` may take
@@ -341,6 +341,19 @@ verify_stack() {
     return 0
 }
 
+# "id started-at service" for every container of the stack in the current directory.
+container_starts() {
+    local ids
+    ids=$(docker compose ps -a -q) && [ -n "$ids" ] || return 0
+    # shellcheck disable=SC2086
+    docker inspect -f '{{.Id}} {{.State.StartedAt}} {{index .Config.Labels "com.docker.compose.service"}}' $ids | sort
+}
+
+# Services with a new or restarted container since the snapshot in $1, comma-separated.
+restarted_since() {
+    comm -13 <(printf '%s\n' "$1") <(container_starts) | awk 'NF {print $3}' | sort -u | paste -sd, - | sed 's/,/, /g'
+}
+
 # Deploy + verify one stack. Exit codes:
 #   0 deployed and verified    1 failed, left as is (retried next cycle)
 #   2 failed, rolled back OK   3 failed AND the rollback failed
@@ -348,6 +361,7 @@ deploy_stack() (
     dir="$1"
     lastgood="${LASTGOOD_DIR}/${dir}.yml"
     : > "$REASON_FILE"
+    : > "$RESTARTED_FILE"
     cd "$dir" || exit 1
 
     # First run for this stack: the previous commit's compose file is what was running.
@@ -367,10 +381,13 @@ deploy_stack() (
     # Images the stack uses right now; removed after the new version verifies (see below).
     OLD_IMAGES=$(docker compose images -q 2>/dev/null | sort -u) || OLD_IMAGES=""
 
+    STARTS_BEFORE=$(container_starts) || STARTS_BEFORE=""
+
     if ! docker compose up -d --wait --wait-timeout "$WAIT_TIMEOUT"; then
         echo "did not become ready within ${WAIT_TIMEOUT}s, or a container exited" > "$REASON_FILE"
     elif verify_stack > "$REASON_FILE"; then
         cp compose.yml "$lastgood"
+        restarted_since "$STARTS_BEFORE" > "$RESTARTED_FILE" || true
         # The old version can no longer be a rollback target. `image rm` refuses images that are still
         # in use (unchanged services, shared images), so this only drops what was actually superseded.
         for img in $OLD_IMAGES; do
@@ -692,7 +709,8 @@ if [ -n "$CHANGED_DIRS" ]; then
                 rc=0
                 deploy_stack "$dir" || rc=$?
                 case "$rc" in
-                    0) REDEPLOYED_STACKS+="- $(stack_label "$dir")"$'\n' ;;
+                    0) SERVICES[$dir]=$(cat "$RESTARTED_FILE")   # what really restarted, not what the diff predicted
+                       REDEPLOYED_STACKS+="- $(stack_label "$dir")"$'\n' ;;
                     2) ROLLED_BACK+="- $(stack_label "$dir") — $(cat "$REASON_FILE")"$'\n' ;;
                     3) ROLLBACK_FAILED+="- $(stack_label "$dir") — $(cat "$REASON_FILE")"$'\n' ;;
                     *) echo "❌ GitOps: Deploy failed for stack: $dir"
