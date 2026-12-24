@@ -15,6 +15,7 @@
 #   • Manual (--now) runs send every skip reason and "nothing to deploy" result to Telegram, so a muted Vergil command never hides them; cron runs stay quiet.
 #   • Retries git fetch up to three times with 15‑second delays, aborting on persistent failure.
 #   • Detects uncommitted changes or local commits in the stacks repo, pausing deployment and notifying via Telegram.
+#   • Lists changed services for each stack in Telegram alerts, aiding rapid impact assessment.
 
 # ================================================================================================
 
@@ -397,6 +398,30 @@ deploy_stack() (
     exit 3
 )
 
+# "service hash" for every service in the compose file on stdin, read as if it sat in stack $1.
+service_hashes() {
+    docker compose -f - --project-directory "${STACKS_DIR}/$1" --profile '*' config --hash '*' 2>/dev/null | sort
+}
+
+# Comma-separated names of the new or modified services of stack $1, for notifications only.
+# Compares OLD_HEAD with TARGET_HEAD; if they match (a retry), compares with the last known good file.
+# Prints nothing if it can't tell, and never fails the run.
+changed_services() {
+    local dir="$1" old new lastgood="${LASTGOOD_DIR}/$1.yml"
+    new=$(git show "${TARGET_HEAD}:${dir}/compose.yml" 2>/dev/null | service_hashes "$dir") || return 0
+    old=$(git show "${OLD_HEAD}:${dir}/compose.yml" 2>/dev/null | service_hashes "$dir") || old=""
+    if [ "$old" = "$new" ] && [ -f "$lastgood" ]; then
+        old=$(service_hashes "$dir" < "$lastgood") || old="$new"
+    fi
+    comm -13 <(printf '%s\n' "$old") <(printf '%s\n' "$new") | awk 'NF {print $1}' | paste -sd, - | sed 's/,/, /g' || true
+}
+
+# "dir: svc1, svc2", or just "dir" when no service stands out (e.g. only a comment or network changed).
+stack_label() {
+    local services="${SERVICES[$1]:-}"
+    printf '%s%s' "$1" "${services:+: $services}"
+}
+
 # --probe CONTAINER [PORT]: find a working health path for the optional deploy.healthcheck label.
 probe_container() {
     local name="${1:-}" only_port="${2:-}" ip ports port scheme code path best_special best_root
@@ -580,6 +605,7 @@ NEW_FAILED=""
 PREV_FAILED=""
 ROLLED_BACK=""
 ROLLBACK_FAILED=""
+declare -A SERVICES=()                # stack dir -> changed service names
 
 if [ "$BEHIND" -gt 0 ]; then
     echo "🔄 GitOps: Upstream changes detected on main branch."
@@ -591,7 +617,12 @@ if [ "$BEHIND" -gt 0 ]; then
     | sort -u || true)
     # Heads-up before touching anything. With GITOPS_GRACE > 0 you also get a window to cancel (create the hold file).
     if [ -n "$CHANGED_DIRS" ]; then
-        _stacks=$(printf '%s\n' "$CHANGED_DIRS" | sed 's/^/ - /')
+        _stacks=""
+        for dir in $CHANGED_DIRS; do
+            SERVICES[$dir]=$(changed_services "$dir")
+            _stacks+=" - $(stack_label "$dir")"$'\n'
+        done
+        _stacks="${_stacks%$'\n'}"
         if [ "$GITOPS_GRACE" -gt 0 ]; then
             send_telegram "🔔 GitOps: stack changes detected
 ━━━━━━━━━━━━━━━━━━━━
@@ -651,6 +682,9 @@ if [ -n "$CHANGED_DIRS" ]; then
     for dir in $CHANGED_DIRS; do
         if [ -d "$dir" ] && [ -f "$dir/compose.yml" ]; then
 
+            # Retried stacks weren't in this run's diff. Must run before deploy_stack updates lastgood.
+            [ -n "${SERVICES[$dir]:-}" ] || SERVICES[$dir]=$(changed_services "$dir")
+
             # Check if the stack has active running containers
             if [ -n "$(cd "$dir" && docker compose ps --services --status=running 2>/dev/null)" ]; then
                 echo "🚀 GitOps: Redeploying active stack: $dir"
@@ -658,9 +692,9 @@ if [ -n "$CHANGED_DIRS" ]; then
                 rc=0
                 deploy_stack "$dir" || rc=$?
                 case "$rc" in
-                    0) REDEPLOYED_STACKS+="- ${dir}"$'\n' ;;
-                    2) ROLLED_BACK+="- ${dir}: $(cat "$REASON_FILE")"$'\n' ;;
-                    3) ROLLBACK_FAILED+="- ${dir}: $(cat "$REASON_FILE")"$'\n' ;;
+                    0) REDEPLOYED_STACKS+="- $(stack_label "$dir")"$'\n' ;;
+                    2) ROLLED_BACK+="- $(stack_label "$dir") — $(cat "$REASON_FILE")"$'\n' ;;
+                    3) ROLLBACK_FAILED+="- $(stack_label "$dir") — $(cat "$REASON_FILE")"$'\n' ;;
                     *) echo "❌ GitOps: Deploy failed for stack: $dir"
                        FAILED_DIRS+="${dir}"$'\n' ;;
                 esac

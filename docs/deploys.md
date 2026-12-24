@@ -13,7 +13,7 @@ Runs every 15 minutes: pulls merged changes into `/opt/stacks`, redeploys what c
 
 1. `git fetch origin main` (3 tries) and record that exact commit.
 2. Only stacks whose `compose.yml` changed are picked up. A change to any other file does not redeploy.
-3. Send a Telegram notice. With `GITOPS_GRACE` set, wait that long first, holding `.git/sync.lock` the whole time. A hold set, or a backup started, in that window cancels the run before anything is pulled. `--now` skips the wait.
+3. Send a Telegram notice naming each stack and its changed services (`arrs: prowlarr`). The success and rollback messages use the same names. A stack shows without services if none can be singled out (e.g. only a comment or network changed). With `GITOPS_GRACE` set, wait that long first, holding `.git/sync.lock` the whole time. A hold set, or a backup started, in that window cancels the run before anything is pulled. `--now` skips the wait.
 4. Rebase onto the recorded commit. Later commits wait for the next run. Uncommitted changes to tracked files stop the rebase (see [When it fails](#when-it-fails)).
 5. For each changed stack that has running containers (stopped stacks stay off):
    - `docker compose pull` (3 tries), one image at a time.
