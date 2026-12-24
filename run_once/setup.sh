@@ -254,11 +254,12 @@ cat <<EOF | sudo tee /etc/docker/daemon.json >/dev/null
 {
     "dns": ["${SERVER_IP}", "8.8.8.8", "1.1.1.1"],
     "max-concurrent-downloads": 2,
-    "log-driver": "json-file",
+    "log-driver": "local",
     "log-opts": {
         "max-size": "10m",
         "max-file": "3"
-    }
+    },
+    "init": true
 }
 EOF
 pass
