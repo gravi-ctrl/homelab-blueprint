@@ -659,7 +659,7 @@ printf "       ${DIM}(A background service will detect when they start and auto-
 printf "    3. ${BOLD}Borgmatic:${NC} Mount external HDD, then run:\n"
 printf "       borg key import /mnt/external_hdd/borg-repo ~/borg-key-backup.txt\n"
 printf "       borgmatic check\n"
-if ! rclone listremotes 2>/dev/null | grep -Fxq "b2:"; then
+if ! grep -Fxq "b2:" < <(rclone listremotes 2>/dev/null); then
     printf "    4. ${BOLD}Backblaze B2 (Offsite):${NC} Link your B2 account on this machine:\n"
     printf "       rclone config  ${DIM}(new remote, name it b2)${NC}\n"
     printf "       ${DIM}(Use the server's B2 key from your password manager)${NC}\n"

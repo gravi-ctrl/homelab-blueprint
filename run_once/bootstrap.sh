@@ -320,7 +320,7 @@ else
 fi
 
 # Optional: offsite upload key for the weekly backup
-if rclone listremotes 2>/dev/null | grep -Fxq "${B2_TARGET%%:*}:"; then
+if grep -Fxq "${B2_TARGET%%:*}:" < <(rclone listremotes 2>/dev/null); then
     task "Configure B2 upload remote"; skip "already configured"
 else
     echo -e "\n${YELLOW}B2 server (read-write) key. Press Enter or q to skip.${NC}"
