@@ -6,7 +6,7 @@
 #   • Aborts immediately on errors to prevent partial, inconsistent system states.
 #   • Secures credentials by enforcing strict 600 permissions on environment files.
 #   • Restores exact APT repositories and keyrings for reproducible package availability.
-#   • Hardens Docker with isolated networks, DNS, and log rotation for stability.
+#   • Hardens Docker with isolated networks, DNS, local log driver, and init flag for stability
 #   • Maintains sudo session in background to eliminate repeated authentication prompts.
 #   • Enables passwordless root crontab access for automated backup verification.
 #   • Prevents root execution to ensure safe, non-privileged bootstrap workflow.
@@ -18,6 +18,7 @@
 #   • Installs Tailscale, enables IP forwarding, and joins tailnet using TS_AUTHKEY
 #   • 14. Installs mkcert root CA to /opt/certs with 644 permissions for system‑wide trust
 #   • Fetches Paperless tessdata via script, warns on failure
+#   • Shows Backblaze B2 setup instructions only when no B2 remote is configured
 # ==============================================================================
 # 🛡️ SERVER BOOTSTRAP PROTOCOL
 # Run this after cloning the repo to ~/scripts on a fresh OS.
@@ -658,6 +659,8 @@ printf "       ${DIM}(A background service will detect when they start and auto-
 printf "    3. ${BOLD}Borgmatic:${NC} Mount external HDD, then run:\n"
 printf "       borg key import /mnt/external_hdd/borg-repo ~/borg-key-backup.txt\n"
 printf "       borgmatic check\n"
-printf "    4. ${BOLD}Backblaze B2 (Offsite):${NC} Link your B2 account on this machine:\n"
-printf "       rclone config create b2 b2 account <YOUR_KEY_ID> key <YOUR_APPLICATION_KEY>\n"
-printf "       ${DIM}(The read-and-write B2 keyID and Application Key can be retrieved from my password manager)\n"
+if ! rclone listremotes 2>/dev/null | grep -Fxq "b2:"; then
+    printf "    4. ${BOLD}Backblaze B2 (Offsite):${NC} Link your B2 account on this machine:\n"
+    printf "       rclone config  ${DIM}(new remote, name it b2)${NC}\n"
+    printf "       ${DIM}(Use the server's B2 key from your password manager)${NC}\n"
+fi
