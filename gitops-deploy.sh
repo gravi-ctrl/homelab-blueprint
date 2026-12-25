@@ -15,6 +15,7 @@
 #   • Manual (--now) runs send every skip reason and "nothing to deploy" result to Telegram, so a muted Vergil command never hides them; cron runs stay quiet.
 #   • Retries git fetch up to three times with 15‑second delays, aborting on persistent failure.
 #   • Detects uncommitted changes or local commits in the stacks repo, pausing deployment and notifying via Telegram.
+#   • Reports which services actually restarted (or none) after a successful deploy in Telegram notifications.
 
 # ================================================================================================
 
@@ -710,7 +711,9 @@ if [ -n "$CHANGED_DIRS" ]; then
                 deploy_stack "$dir" || rc=$?
                 case "$rc" in
                     0) SERVICES[$dir]=$(cat "$RESTARTED_FILE")   # what really restarted, not what the diff predicted
-                       REDEPLOYED_STACKS+="- $(stack_label "$dir")"$'\n' ;;
+                       note=""
+                       [ -n "${SERVICES[$dir]}" ] || note=" (no containers restarted)"
+                       REDEPLOYED_STACKS+="- $(stack_label "$dir")${note}"$'\n' ;;
                     2) ROLLED_BACK+="- $(stack_label "$dir") — $(cat "$REASON_FILE")"$'\n' ;;
                     3) ROLLBACK_FAILED+="- $(stack_label "$dir") — $(cat "$REASON_FILE")"$'\n' ;;
                     *) echo "❌ GitOps: Deploy failed for stack: $dir"
@@ -733,7 +736,7 @@ if [ -n "$CHANGED_DIRS" ]; then
     if [ -n "$REDEPLOYED_STACKS" ]; then
         send_telegram "🔄 GitOps Sync: Successful
 ━━━━━━━━━━━━━━━
-The following stacks were successfully updated and restarted:
+The following stacks were successfully updated:
 $REDEPLOYED_STACKS"
     fi
 
