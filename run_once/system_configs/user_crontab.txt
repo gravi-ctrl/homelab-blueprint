@@ -21,13 +21,13 @@ BASH_ENV=/opt/rabbit-hole/.env
 0 0,12 * * * cron-guard --mode fail "Cleanup Job" "/opt/rabbit-hole/cleanup_script.py $DATA_DIR/syncthing/Backup/self-hosted/contacts-calendars_backup --keep 1 $DATA_DIR/syncthing/Backup/antennapod --purge $DATA_DIR/downloads/watch"
 
 # Creates a backup zip for Pi-hole lists and runs pihole -g to refresh gravity lists.
-5 4 * * * cron-guard --mode fail "Pi-hole teleporter backup & gravity rebuild" "$STACKS_DIR/pihole/scripts/pihole_teleporter.sh backup"
+30 2 * * * cron-guard --mode fail "Pi-hole teleporter backup & gravity rebuild" "$STACKS_DIR/pihole/scripts/pihole_teleporter.sh backup"
 
 # Export Nextcloud Calendars (.ics) and Contacts (.vcf)
-20 4 * * * cron-guard --mode fail "Nextcloud CalCard Backup" "$STACKS_DIR/nextcloud/scripts/calcard-backup.sh"
+0 3 * * * cron-guard --mode fail "Nextcloud CalCard Backup" "$STACKS_DIR/nextcloud/scripts/calcard-backup.sh"
 
 # Apply file renaming rules to Paperless-ngx documents
-35 4 * * * cron-guard --mode fail "Paperless Auto Renamer" "docker exec -i paperless-ngx python3 manage.py document_renamer"
+30 3 * * * cron-guard --mode fail "Paperless Auto Renamer" "docker exec -i paperless-ngx python3 manage.py document_renamer"
 
 # Snapshot system state and build UI dashboards
 0 5 * * * cron-guard --mode fail "Scripts & System Configs Backup" "/opt/rabbit-hole/backup-scripts-git.sh"
