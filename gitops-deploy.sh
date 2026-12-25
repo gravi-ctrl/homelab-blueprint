@@ -292,9 +292,11 @@ passing_urls() {
 }
 
 probe_urls() {
-    local url waited
+    local url waited cfg
+    cfg=$(docker compose config 2>/dev/null) || cfg=""
     while read -r url; do
         [ -n "$url" ] || continue
+        [[ "$cfg" == *"$url"* ]] || continue   # label removed or changed in the new file
         waited=0
         until curl -fsSk -o /dev/null --max-time 5 "$(resolve_url "$url")" 2>/dev/null; do
             waited=$((waited + 5))
