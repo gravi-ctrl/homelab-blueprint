@@ -35,8 +35,5 @@ BASH_ENV=/opt/rabbit-hole/.env
 # Scan commited history for any secrets
 0 18 * * * cron-guard --mode fail "Gitleaks scan" /opt/rabbit-hole/gitleaks-scan.sh
 
-# Runs a Borgmatic backup
-0 2 * * 0 cron-guard --mode all "Borg Backup" "borgmatic"
-
 # cert-manager: regenerate & upload SSL certs to NPM
 0 3 1 * * cron-guard --mode fail "cert-mgr: Renew SSL certs" "/opt/rabbit-hole/cert-manager/cert-manager.sh renew"
