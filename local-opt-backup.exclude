@@ -89,10 +89,8 @@ Crash Reports
 /opt/stacks/nextcloud/html/ocs
 /opt/stacks/nextcloud/html/ocs-provider
 /opt/stacks/nextcloud/html/themes
-/opt/stacks/nextcloud/html/updater
 /opt/stacks/nextcloud/html/version.php
 /opt/stacks/nextcloud/db/ibtmp1
-/opt/stacks/nextcloud/html/custom_apps/files_archive/vendor/jarodxxx/zippy/tests
 # ── npm ──
 /opt/stacks/npm/data/logs
 # ── paperless ──
