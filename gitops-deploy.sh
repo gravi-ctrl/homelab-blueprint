@@ -384,7 +384,7 @@ deploy_stack() (
 
     STARTS_BEFORE=$(container_starts) || STARTS_BEFORE=""
 
-    if ! docker compose up -d --wait --wait-timeout "$WAIT_TIMEOUT"; then
+    if ! docker compose up -d --remove-orphans --wait --wait-timeout "$WAIT_TIMEOUT"; then
         echo "did not become ready within ${WAIT_TIMEOUT}s, or a container exited" > "$REASON_FILE"
     elif verify_stack > "$REASON_FILE"; then
         cp compose.yml "$lastgood"
@@ -711,7 +711,7 @@ if [ -n "$CHANGED_DIRS" ]; then
                 deploy_stack "$dir" || rc=$?
                 case "$rc" in
                     0) SERVICES[$dir]=$(cat "$RESTARTED_FILE")   # what really restarted, not what the diff predicted
-                       note=""
+                       note=" (restarted)"
                        [ -n "${SERVICES[$dir]}" ] || note=" (no containers restarted)"
                        REDEPLOYED_STACKS+="- $(stack_label "$dir")${note}"$'\n' ;;
                     2) ROLLED_BACK+="- $(stack_label "$dir") — $(cat "$REASON_FILE")"$'\n' ;;
