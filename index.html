@@ -252,7 +252,7 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
       <span class="brand-mark">Homelab</span>
       <h1>Automation Dashboard</h1>
     </div>
-    <div class="meta-line">Generated 2026-12-25 10:55 EET</div>
+    <div class="meta-line">Generated 2026-12-25 16:33 EET</div>
   </div>
 
   <div class="stats" id="stats"></div>
@@ -3464,7 +3464,8 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
         "Provides a configurable grace period before deploying; --now skips the wait but still respects hold files and backup locks.",
         "Manual (--now) runs send every skip reason and \"nothing to deploy\" result to Telegram, so a muted Vergil command never hides them; cron runs stay quiet.",
         "Retries git fetch up to three times with 15‑second delays, aborting on persistent failure.",
-        "Detects uncommitted changes or local commits in the stacks repo, pausing deployment and notifying via Telegram."
+        "Detects uncommitted changes or local commits in the stacks repo, pausing deployment and notifying via Telegram.",
+        "Reports which services actually restarted (or none) after a successful deploy in Telegram notifications."
       ],
       "category": "Core Scripts",
       "cron_ctx": "User",
