@@ -332,7 +332,7 @@ verify_stack() {
 
     # shellcheck disable=SC2086
     bad=$(docker inspect -f '{{.Name}} {{.State.Status}} {{.State.ExitCode}} {{with .State.Health}}{{.Status}}{{end}}' $ids \
-        | awk '$2=="restarting" || $2=="dead" || $2=="created" || ($2=="exited" && $3!=0) || $4=="unhealthy" {printf "%s(%s) ", $1, $2}')
+        | awk '$2=="restarting" || $2=="dead" || $2=="created" || ($2=="exited" && $3!=0) || $4=="unhealthy" {sub(/^\//, "", $1); printf "%s(%s) ", $1, $2}')
     if [ -n "$bad" ]; then
         echo "unhealthy container(s): $bad"
         return 1
