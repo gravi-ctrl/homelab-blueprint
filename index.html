@@ -252,7 +252,7 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
       <span class="brand-mark">Homelab</span>
       <h1>Automation Dashboard</h1>
     </div>
-    <div class="meta-line">Generated 2026-12-25 10:51 EET</div>
+    <div class="meta-line">Generated 2026-12-25 10:55 EET</div>
   </div>
 
   <div class="stats" id="stats"></div>
@@ -2662,26 +2662,6 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
       "raw_schedule": "0 5 * * *",
       "tier": "🌙 Daily",
       "tier_order": 2
-    },
-    {
-      "command": "cron-guard --mode all \"Borg Backup\" \"borgmatic\"",
-      "day_conditional": null,
-      "env": [],
-      "full_comment": "Runs a Borgmatic backup",
-      "has_wrapper": true,
-      "heat_slots": [
-        [
-          0,
-          2
-        ]
-      ],
-      "human_desc": "At 02:00, only on Sunday",
-      "is_root": false,
-      "label": "Borg Backup",
-      "owner": "👤 User Cron (alice)",
-      "raw_schedule": "0 2 * * 0",
-      "tier": "📅 Weekly",
-      "tier_order": 3
     },
     {
       "command": "cron-guard --mode fail \"cert-mgr: Renew SSL certs\" \"/opt/rabbit-hole/cert-manager/cert-manager.sh renew\"",
