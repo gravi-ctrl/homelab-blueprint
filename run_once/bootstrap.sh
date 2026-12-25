@@ -319,6 +319,29 @@ else
     skip "no snapshots branch yet"
 fi
 
+# Optional: offsite upload key for the weekly backup
+if grep -Fxq "${B2_TARGET%%:*}:" < <(rclone listremotes 2>/dev/null); then
+    task "Configure B2 upload remote"; skip "already configured"
+else
+    echo -e "\n${YELLOW}B2 server (read-write) key. Press Enter or q to skip.${NC}"
+    read -r -p "Key ID: " B2_ID < /dev/tty
+    if [[ -z "$B2_ID" || "$B2_ID" == [qQ] ]]; then
+        task "Configure B2 upload remote"; skip "set up later"
+    else
+        read -r -s -p "Application key: " B2_KEY < /dev/tty; echo
+        task "Configure B2 upload remote"
+        if { command -v rclone >/dev/null || quietly sudo apt-get install -y rclone; } &&
+           rclone config create "${B2_TARGET%%:*}" b2 account "$B2_ID" key "$B2_KEY" >/dev/null 2>>"$LOGFILE" &&
+           quietly rclone lsf "${B2_TARGET%/}/"; then
+            pass "bucket reachable"
+        else
+            quietly rclone config delete "${B2_TARGET%%:*}" || true
+            skip "failed, see log"
+        fi
+    fi
+    unset B2_ID B2_KEY
+fi
+
 # ══════════════════════════════════════════════════════════════
 # PHASE 4: CLEANUP
 # ══════════════════════════════════════════════════════════════
