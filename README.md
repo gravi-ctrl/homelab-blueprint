@@ -222,10 +222,10 @@ sudo reboot
 Move to `/opt/stacks` and spin up your infrastructure.
 
 ```bash
-# Start Dockge to manage stacks via UI
+# Start Arcane to manage stacks via UI
 # (Recommended for Fresh Starts: edits to stack .env files can be done directly in the web UI)
 for d in /opt/stacks/*/; do [ -f "${d}.env.example" ] && cp --update=none "${d}.env.example" "${d}.env"; done
-cd /opt/stacks/dockge && docker compose up -d
+cd /opt/stacks/arcane && docker compose up -d
 ```
 Or
 ```bash
