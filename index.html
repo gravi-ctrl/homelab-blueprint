@@ -252,7 +252,7 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
       <span class="brand-mark">Homelab</span>
       <h1>Automation Dashboard</h1>
     </div>
-    <div class="meta-line">Generated 2026-12-29 20:02 EET</div>
+    <div class="meta-line">Generated 2026-12-31 03:46 EET</div>
   </div>
 
   <div class="stats" id="stats"></div>
@@ -3180,7 +3180,8 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
         "container-watcher.sh",
         "cron-guard.py",
         "gitops-deploy.sh",
-        "local-opt-backup.sh"
+        "local-opt-backup.sh",
+        "set-bot-commands.sh"
       ],
       "mismatch": false,
       "name": "TELEGRAM_CHAT_ID",
@@ -3188,7 +3189,8 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
         "container-watcher.sh",
         "cron-guard.py",
         "gitops-deploy.sh",
-        "local-opt-backup.sh"
+        "local-opt-backup.sh",
+        "set-bot-commands.sh"
       ]
     },
     {
@@ -3196,7 +3198,8 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
         "container-watcher.sh",
         "cron-guard.py",
         "gitops-deploy.sh",
-        "local-opt-backup.sh"
+        "local-opt-backup.sh",
+        "set-bot-commands.sh"
       ],
       "mismatch": false,
       "name": "TELEGRAM_DANTE_BOT_TOKEN",
@@ -3204,7 +3207,18 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
         "container-watcher.sh",
         "cron-guard.py",
         "gitops-deploy.sh",
-        "local-opt-backup.sh"
+        "local-opt-backup.sh",
+        "set-bot-commands.sh"
+      ]
+    },
+    {
+      "env_used": [
+        "set-bot-commands.sh"
+      ],
+      "mismatch": false,
+      "name": "TELEGRAM_VERGIL_BOT_TOKEN",
+      "script_used": [
+        "set-bot-commands.sh"
       ]
     },
     {
@@ -3669,6 +3683,33 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
       "name": "oracle.py",
       "path": "oracle.py",
       "semantic_cat": "🧹 Maintenance",
+      "warnings": []
+    },
+    {
+      "capabilities": [
+        "Validates required .env entries before proceeding",
+        "Builds JSON payload mapping each non‑empty line to command and description with chat scope",
+        "Posts payload to Telegram setMyCommands endpoint using curl with strict error handling",
+        "Updates either specified bot or both based on optional positional argument",
+        "Restricts command registration to a specific chat by including chat_id in payload scope",
+        "Outputs bot name to console before sending commands for clear feedback"
+      ],
+      "category": "Core Scripts",
+      "cron_ctx": "",
+      "cron_entries": [],
+      "desc": "Registers chat-scoped command menus for the Dante and Vergil Telegram bots via the Telegram Bot API.",
+      "dir_path": "Core Scripts",
+      "env": [
+        "TELEGRAM_DANTE_BOT_TOKEN",
+        "TELEGRAM_VERGIL_BOT_TOKEN",
+        "TELEGRAM_CHAT_ID"
+      ],
+      "freq": "On Demand",
+      "freq_source": "header",
+      "header_freq": "On Demand",
+      "name": "set-bot-commands.sh",
+      "path": "set-bot-commands.sh",
+      "semantic_cat": "🌐 Network & Monitoring",
       "warnings": []
     },
     {
