@@ -17,13 +17,21 @@ module "homelab" {
   ]
 }
 
-module "stacks" {
+module "n8n-workflows" {
   source           = "./modules/github_repo"
   repo_name        = "server-docker-backup"
   visib            = "public"
   repo_desc        = "A backup of all of my docker container configs in /opt/stacks along with Renovate."
   homepage_url     = "https://gravi-ctrl.github.io/server-docker-backup/"
   allow_auto_merge = true
+}
+
+module "stacks" {
+  source           = "./modules/github_repo"
+  repo_name        = "n8n-workflows"
+  visib            = "private"
+  repo_desc        = "A private repo to save all of my workflows."
+  homepage_url     = "https://gravi-ctrl.github.io/n8n-workflows"
 }
 
 module "ctrl_s_master" {
