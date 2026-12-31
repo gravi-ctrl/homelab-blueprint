@@ -381,7 +381,11 @@ cmd_upload() {
     info "Uploading certificate files..."
     if npm_upload_files "$cert_id" "$cert_path" "$key_path"; then
         log "Certificate uploaded to NPM successfully"
-        info "Any proxy hosts already using '${NPM_CERT_NAME}' will pick it up automatically"
+        if docker exec "${NPM_CONTAINER:-npm}" nginx -s reload; then
+            log "Nginx reloaded"
+        else
+            warn "Reload failed, restart the NPM container manually"
+        fi
     else
         warn "Auto-upload failed — upload manually:"
         echo "  1. Open NPM → SSL Certificates"
