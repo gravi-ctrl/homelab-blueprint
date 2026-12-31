@@ -1,12 +1,14 @@
 #!/bin/bash
-# @DESCRIPTION: Automates local SSL (mkcert) management: handles CA distribution, multi-service SAN generation, and API-based deployment to Nginx Proxy Manager and Pihole.
+# @DESCRIPTION: Automates local SSL with mkcert: CA export, multi-service SAN certificates, Nginx Proxy Manager deployment via its API, and Pi-hole DNS records via docker exec.
 # @CAPABILITIES:
-#   • Automates local SSL lifecycle, from CA creation to deployment on Nginx Proxy Manager.
-#   • Atomic service upserts prevent duplicate entries and race conditions during updates.
-#   • Caches NPM auth tokens to speed API calls and reduce credential traffic.
-#   • Supports per-service proxy settings: IP, port, and HTTP/HTTPS scheme.
-#   • Schedules monthly renewal via cron to maintain uninterrupted SSL coverage.
-#   • Logs API responses with jq, surfacing failures for quick troubleshooting.
+#   • Creates a local CA and exports it (PEM and DER) for other devices.
+#   • Issues one certificate covering the base domain and every listed service.
+#   • Uploads the certificate to Nginx Proxy Manager, then reloads Nginx.
+#   • Creates, updates and removes proxy hosts, keeping advanced settings on updates.
+#   • Manages Pi-hole DNS records, with a backup and read-back check on writes.
+#   • Upserts services without duplicates; supports bulk replay and bulk removal.
+#   • Audits certificate expiry and flags services missing from its SANs.
+#   • Optionally installs a monthly cron job for renewal.
 
 # Usage:
 #   ./cert-manager.sh init              One-time: install mkcert, create CA
