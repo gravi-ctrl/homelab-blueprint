@@ -27,11 +27,11 @@ module "n8n-workflows" {
 }
 
 module "stacks" {
-  source           = "./modules/github_repo"
-  repo_name        = "n8n-workflows"
-  visib            = "private"
-  repo_desc        = "A private repo to save all of my workflows."
-  homepage_url     = "https://gravi-ctrl.github.io/n8n-workflows"
+  source       = "./modules/github_repo"
+  repo_name    = "n8n-workflows"
+  visib        = "private"
+  repo_desc    = "A private repo to save all of my workflows."
+  homepage_url = "https://gravi-ctrl.github.io/n8n-workflows"
 }
 
 module "ctrl_s_master" {
