@@ -252,7 +252,7 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
       <span class="brand-mark">Homelab</span>
       <h1>Automation Dashboard</h1>
     </div>
-    <div class="meta-line">Generated 2026-12-31 05:20 EET</div>
+    <div class="meta-line">Generated 2026-12-31 15:38 EET</div>
   </div>
 
   <div class="stats" id="stats"></div>
@@ -3760,12 +3760,14 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
     },
     {
       "capabilities": [
-        "Automates local SSL lifecycle, from CA creation to deployment on Nginx Proxy Manager.",
-        "Atomic service upserts prevent duplicate entries and race conditions during updates.",
-        "Caches NPM auth tokens to speed API calls and reduce credential traffic.",
-        "Supports per-service proxy settings: IP, port, and HTTP/HTTPS scheme.",
-        "Schedules monthly renewal via cron to maintain uninterrupted SSL coverage.",
-        "Logs API responses with jq, surfacing failures for quick troubleshooting."
+        "Creates a local CA and exports it (PEM and DER) for other devices.",
+        "Issues one certificate covering the base domain and every listed service.",
+        "Uploads the certificate to Nginx Proxy Manager, then reloads Nginx.",
+        "Creates, updates and removes proxy hosts, keeping advanced settings on updates.",
+        "Manages Pi-hole DNS records, with a backup and read-back check on writes.",
+        "Upserts services without duplicates; supports bulk replay and bulk removal.",
+        "Audits certificate expiry and flags services missing from its SANs.",
+        "Optionally installs a monthly cron job for renewal."
       ],
       "category": "Cert-Manager",
       "cron_ctx": "User",
@@ -3776,7 +3778,7 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
           "schedule": "0 3 1 * *"
         }
       ],
-      "desc": "Automates local SSL (mkcert) management: handles CA distribution, multi-service SAN generation, and API-based deployment to Nginx Proxy Manager and Pihole.",
+      "desc": "Automates local SSL with mkcert: CA export, multi-service SAN certificates, Nginx Proxy Manager deployment via its API, and Pi-hole DNS records via docker exec.",
       "dir_path": "cert-manager",
       "env": [],
       "freq": "At 03:00, on day 1 of the month",
@@ -3784,7 +3786,7 @@ h1{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
       "header_freq": "",
       "name": "cert-manager.sh",
       "path": "cert-manager/cert-manager.sh",
-      "semantic_cat": "🌐 Network & Monitoring",
+      "semantic_cat": "🐳 Apps & Containers",
       "warnings": []
     },
     {
